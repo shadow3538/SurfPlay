@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<Application xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="SurfPlay.App">
+  <Application.Resources>
+    <ResourceDictionary>
+      <Color x:Key="Accent">#087FEA</Color>
+      <Color x:Key="AccentSoft">#19BFD2</Color>
+      <Color x:Key="AccentTintLight">#E3F8FC</Color>
+      <Color x:Key="AccentTintDark">#153B55</Color>
+      <Color x:Key="PageLight">#F3F7FC</Color>
+      <Color x:Key="PageDark">#0B1524</Color>
+      <Color x:Key="SurfaceLight">#FFFFFF</Color>
+      <Color x:Key="SurfaceDark">#15263B</Color>
+      <Color x:Key="ElevatedLight">#EAF2FB</Color>
+      <Color x:Key="ElevatedDark">#20354D</Color>
+      <Color x:Key="BorderLight">#D8E3F0</Color>
+      <Color x:Key="BorderDark">#354B66</Color>
+      <Color x:Key="TextLight">#172B3C</Color>
+      <Color x:Key="TextDark">#F1F8FC</Color>
+      <Color x:Key="MutedLight">#637D90</Color>
+      <Color x:Key="MutedDark">#A8BECE</Color>
+      <Color x:Key="Danger">#E5484D</Color>
+      <Color x:Key="Scrim">#66000000</Color>
+      <Color x:Key="GlassLight">#CFFBFDFF</Color>
+      <Color x:Key="GlassDark">#B8233046</Color>
+      <Color x:Key="GlassHighlight">#88FFFFFF</Color>
+      <Color x:Key="OceanCyan">#19BFD2</Color>
+      <Style TargetType="ContentPage" ApplyToDerivedTypes="True">
+        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource PageLight}, Dark={StaticResource PageDark}}" />
+      </Style>
+      <Style TargetType="Label">
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource TextLight}, Dark={StaticResource TextDark}}" />
+      </Style>
+      <Style TargetType="Button">
+        <Setter Property="BackgroundColor" Value="{DynamicResource Accent}" />
+        <Setter Property="TextColor" Value="White" />
+        <Setter Property="CornerRadius" Value="16" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Padding" Value="16,0" />
+        <Setter Property="HeightRequest" Value="48" />
+      </Style>
+      <Style TargetType="Entry">
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource TextLight}, Dark={StaticResource TextDark}}" />
+        <Setter Property="PlaceholderColor" Value="{AppThemeBinding Light={StaticResource MutedLight}, Dark={StaticResource MutedDark}}" />
+      </Style>
+      <Style TargetType="SearchBar">
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource TextLight}, Dark={StaticResource TextDark}}" />
+        <Setter Property="PlaceholderColor" Value="{AppThemeBinding Light={StaticResource MutedLight}, Dark={StaticResource MutedDark}}" />
+        <Setter Property="CancelButtonColor" Value="{DynamicResource Accent}" />
+      </Style>
+      <Style TargetType="Picker">
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource TextLight}, Dark={StaticResource TextDark}}" />
+        <Setter Property="TitleColor" Value="{DynamicResource AccentSoft}" />
+      </Style>
+      <Style TargetType="Switch">
+        <Setter Property="OnColor" Value="{DynamicResource AccentSoft}" />
+        <Setter Property="ThumbColor" Value="{DynamicResource Accent}" />
+      </Style>
+    </ResourceDictionary>
+  </Application.Resources>
+</Application>

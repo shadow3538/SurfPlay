@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+  <external-path name="surfplay_downloads" path="SurfPlay/" />
+  <cache-path name="shared_images" path="shared/" />
+  <external-files-path name="private_downloads" path="downloads/" />
+  <files-path name="private_files" path="downloads/" />
+</paths>

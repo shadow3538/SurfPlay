@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:SurfPlay"
+             x:Class="SurfPlay.BrowserPage"
+             BackgroundColor="{AppThemeBinding Light=#F3F7FC, Dark=#0A1422}">
+  <Grid>
+    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="0">
+      <Grid x:Name="TopBar" Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto" RowDefinitions="52,2"
+            Padding="10,7,10,0" RowSpacing="0">
+        <Border Grid.Row="0" Grid.Column="1" Stroke="{AppThemeBinding Light=#DCE2EF, Dark=#37384A}"
+                StrokeThickness="1" StrokeShape="RoundRectangle 23"
+                BackgroundColor="{AppThemeBinding Light=#F9FFFFFF, Dark=#E51B2B40}"
+                Padding="14,0" VerticalOptions="Center" HeightRequest="46">
+          <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="4">
+            <ImageButton x:Name="SiteInfoBtn" Source="ic_tune" Clicked="OnSiteInfo" IsVisible="False" Aspect="AspectFit" Padding="5"
+                         BackgroundColor="Transparent" WidthRequest="32" HeightRequest="36" VerticalOptions="Center"
+                         SemanticProperties.Description="Site information and permissions" />
+            <Entry x:Name="Url" Grid.Column="1" Placeholder="Search or enter a web address" Keyboard="Plain" ReturnType="Go"
+                   Completed="OnGo" Focused="OnAddressFocused" Unfocused="OnAddressUnfocused" TextChanged="OnAddressTextChanged"
+                   FontSize="14" ClearButtonVisibility="WhileEditing" VerticalOptions="Center"
+                   BackgroundColor="Transparent" TextColor="{AppThemeBinding Light=#20283A, Dark=#F3F5FC}"
+                   PlaceholderColor="{AppThemeBinding Light=#8993A7, Dark=#929BB0}" />
+            <ImageButton x:Name="PipBtn" Grid.Column="2" Source="ic_pip" Clicked="OnPip" IsVisible="False" Aspect="AspectFit" Padding="6"
+                         BackgroundColor="Transparent" WidthRequest="32" HeightRequest="36" VerticalOptions="Center"
+                         SemanticProperties.Description="Picture in picture" />
+            <ImageButton x:Name="ShieldBtn" Grid.Column="3" Source="ic_shield" Clicked="OnShields" IsVisible="False" Aspect="AspectFit" Padding="3"
+                         BackgroundColor="Transparent" WidthRequest="32" HeightRequest="36" VerticalOptions="Center"
+                         SemanticProperties.Description="Shields for this site" />
+          </Grid>
+        </Border>
+        <Button x:Name="TabBtn" Grid.Row="0" Grid.Column="2" Text="▢1" Clicked="OnTabs" IsVisible="False" BackgroundColor="Transparent"
+                TextColor="{AppThemeBinding Light=#30394D, Dark=#F3EFF8}" FontSize="14" Padding="0" WidthRequest="46" HeightRequest="44" />
+        <Button x:Name="MenuBtn" Grid.Row="0" Grid.Column="3" Text="⋮" Clicked="OnMenu" IsVisible="False" BackgroundColor="Transparent"
+                TextColor="{AppThemeBinding Light=#30394D, Dark=#F3EFF8}" FontSize="25" Padding="0" WidthRequest="40" HeightRequest="44" />
+        <ProgressBar x:Name="PageProgress" Grid.Row="1" Grid.ColumnSpan="4" Progress="0" IsVisible="False"
+                     HeightRequest="2" ProgressColor="#657BFF" BackgroundColor="Transparent" />
+      </Grid>
+      <Grid Grid.Row="1">
+        <Grid x:Name="WebHost" />
+        <Grid x:Name="Start" BackgroundColor="Transparent">
+          <Image x:Name="StartBgImage" Aspect="AspectFill" IsVisible="False" InputTransparent="True" />
+          <BoxView x:Name="StartScrim" Color="#22000000" IsVisible="False" InputTransparent="True" />
+          <ScrollView>
+            <VerticalStackLayout Spacing="14" Padding="18,18,18,26">
+              <Border x:Name="HeadGlass" Stroke="{AppThemeBinding Light=#A6FFFFFF, Dark=#42FFFFFF}" StrokeThickness="1" StrokeShape="RoundRectangle 28" BackgroundColor="{AppThemeBinding Light=#B8FFFFFF, Dark=#A6141C2E}" Padding="20,19">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                <Image Source="surfplay_app_small" WidthRequest="46" HeightRequest="46" Aspect="AspectFit" VerticalOptions="Center" SemanticProperties.Description="SurfPlay" />
+                <VerticalStackLayout Grid.Column="1" Spacing="3" VerticalOptions="Center">
+                <Label x:Name="StartBrand" Text="SURFPLAY  •  YOUR PRIVATE SPACE" FontSize="10" FontAttributes="Bold" CharacterSpacing="1.2"
+                       TextColor="{AppThemeBinding Light=#6576C8, Dark=#AAB5FF}" HorizontalOptions="Center" />
+                <Label x:Name="StartTitle" Text="A better way to browse." FontSize="21" FontAttributes="Bold"
+                       TextColor="{AppThemeBinding Light=#20283A, Dark=#F4F2FA}" HorizontalOptions="Center" />
+                <Label x:Name="StartSub" Text="Your web, your shortcuts, your control." FontSize="12"
+                       TextColor="{AppThemeBinding Light=#727E95, Dark=#AAA7BA}" />
+                </VerticalStackLayout>
+              </Grid>
+              </Border>
+              
+              <Entry x:Name="HomeSearch" IsVisible="False" HeightRequest="0" />
+              <Border x:Name="QuickGlass" Stroke="{AppThemeBinding Light=#A6FFFFFF, Dark=#42FFFFFF}" StrokeThickness="1" StrokeShape="RoundRectangle 24" BackgroundColor="{AppThemeBinding Light=#D9FFFFFF, Dark=#B31A2B42}" Padding="16">
+              <VerticalStackLayout Spacing="6">
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
+                  <Label x:Name="QuickTitle" Text="Quick access" FontSize="16" FontAttributes="Bold"
+                         TextColor="{AppThemeBinding Light=#293247, Dark=#F0EFF8}" VerticalOptions="Center" />
+                  <Button x:Name="QuickEditBtn" Grid.Column="1" Text="Edit" Clicked="OnQuickEdit" BackgroundColor="Transparent"
+                          FontSize="12" HeightRequest="32" Padding="8,0" TextColor="{AppThemeBinding Light=#596FE0, Dark=#B2B9FF}" />
+                  <Button x:Name="StartCustomizeBtn" Grid.Column="2" Text="Customize" Clicked="OnCustomizeStartScreen" BackgroundColor="Transparent"
+                          FontSize="11" HeightRequest="32" Padding="7,0" TextColor="{AppThemeBinding Light=#596FE0, Dark=#B2B9FF}" />
+                </Grid>
+                <Grid x:Name="StartLinks" ColumnDefinitions="*,*,*,*" ColumnSpacing="4" RowSpacing="8" HorizontalOptions="Center" />
+                <Label x:Name="QuickEmpty" Text="No shortcuts yet. Tap “Add shortcut” to create one." FontSize="12"
+                       TextColor="{AppThemeBinding Light=#7A8499, Dark=#A4A3B5}" IsVisible="False" HorizontalTextAlignment="Center" />
+              </VerticalStackLayout>
+              </Border>
+              <Border x:Name="BrowserChipsCard" StrokeThickness="1" Stroke="{AppThemeBinding Light=#DCE7F4, Dark=#394B63}" StrokeShape="RoundRectangle 20"
+                      BackgroundColor="{AppThemeBinding Light=#B8F5FAFF, Dark=#A61B2A40}" Padding="12">
+                <VerticalStackLayout Spacing="8">
+                  <Label Text="YOUR BROWSER" FontSize="10" CharacterSpacing="1.3" FontAttributes="Bold"
+                         TextColor="{AppThemeBinding Light=#71819A, Dark=#A7B8D1}" />
+                  <Grid x:Name="BrowserChips" ColumnDefinitions="*,*,*" ColumnSpacing="8" />
+                </VerticalStackLayout>
+              </Border>
+              <Border x:Name="ArticlesCard" IsVisible="False" Stroke="{AppThemeBinding Light=#A6FFFFFF, Dark=#42FFFFFF}" StrokeThickness="1"
+                      StrokeShape="RoundRectangle 22" BackgroundColor="{AppThemeBinding Light=#B8FFFFFF, Dark=#A6141C2E}" Padding="14,12">
+                <VerticalStackLayout Spacing="12">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <Label x:Name="ArticlesTitle" Text="TOP STORIES" FontSize="11" FontAttributes="Bold" CharacterSpacing="1.3" VerticalOptions="Center"
+                           TextColor="{AppThemeBinding Light=#4B5870, Dark=#B4BED3}" />
+                    <Button Grid.Column="1" Text="Hide" FontSize="12" HeightRequest="32" Padding="12,0" CornerRadius="16" BackgroundColor="Transparent"
+                            TextColor="{AppThemeBinding Light=#4B5870, Dark=#B4BED3}" Clicked="OnHideArticles" SemanticProperties.Description="Hide top stories" />
+                  </Grid>
+                  <ScrollView x:Name="ArticleChipsScroll" Orientation="Horizontal" HorizontalScrollBarVisibility="Never" IsVisible="False">
+                    <HorizontalStackLayout x:Name="ArticleChips" Spacing="8" />
+                  </ScrollView>
+                  <VerticalStackLayout x:Name="ArticleRows" Spacing="16" />
+                </VerticalStackLayout>
+              </Border>
+              <Border x:Name="PrivacyCard" StrokeThickness="0" StrokeShape="RoundRectangle 16"
+                      BackgroundColor="{AppThemeBinding Light=#B8EAF1FC, Dark=#A61C3854}" Padding="14">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                  <ContentView x:Name="PrivacyIconHost" WidthRequest="28" HeightRequest="28" VerticalOptions="Center" />
+                  <VerticalStackLayout Grid.Column="1" Spacing="2">
+                    <Label x:Name="PrivacyTitle" Text="Privacy at a glance" FontSize="13" FontAttributes="Bold"
+                           TextColor="{AppThemeBinding Light=#35436F, Dark=#D9DCFF}" />
+                    <Label x:Name="PrivacyText" Text="Tracking protection and site controls are ready when you need them." FontSize="11"
+                           TextColor="{AppThemeBinding Light=#687697, Dark=#A8ABC4}" />
+                  </VerticalStackLayout>
+                </Grid>
+              </Border>
+            </VerticalStackLayout>
+          </ScrollView>
+        </Grid>
+        <ImageButton x:Name="DlBtn" Source="ic_download" Clicked="OnDl" IsVisible="False" Aspect="AspectFit" Padding="6"
+                     BackgroundColor="Transparent" WidthRequest="46" HeightRequest="46" HorizontalOptions="Start" VerticalOptions="End"
+                     Margin="8,0,0,10" SemanticProperties.Description="Download video" />
+        <ActivityIndicator x:Name="DlSpinner" IsRunning="False" IsVisible="False" InputTransparent="True" WidthRequest="26" HeightRequest="26"
+                           HorizontalOptions="Start" VerticalOptions="End" Margin="18,0,0,20" />
+        <Border x:Name="PullIndicator" IsVisible="False" StrokeShape="RoundRectangle 22" StrokeThickness="1" InputTransparent="True"
+                HorizontalOptions="Center" VerticalOptions="Start" WidthRequest="44" HeightRequest="44"
+                TranslationY="-70" Opacity="0"
+                Stroke="{AppThemeBinding Light=#DDE2EE, Dark=#39364A}" BackgroundColor="{AppThemeBinding Light=#EAFBFDFF, Dark=#D0223046}">
+          <Border.Shadow><Shadow Brush="Black" Opacity="0.25" Radius="8" Offset="0,2" /></Border.Shadow>
+          <Label x:Name="PullGlyph" Text="⟳" FontSize="22" HorizontalOptions="Center" VerticalOptions="Center"
+                 TextColor="{AppThemeBinding Light=#5B6CFF, Dark=#A9B2FF}" />
+        </Border>
+      </Grid>
+      
+      <Border Grid.Row="2" x:Name="BottomChrome" StrokeThickness="0"
+              BackgroundColor="{AppThemeBinding Light=#F7FAFF, Dark=#0D1928}"
+              Padding="12,2" HeightRequest="46">
+        <Grid ColumnDefinitions="*,*,*,*,*" ColumnSpacing="0">
+          <Button x:Name="NavDownloadBtn" Grid.Column="0" Text="⬇" Clicked="OnToolbarDownloads" FontSize="21" Padding="0" HeightRequest="40" CornerRadius="16"
+                  BackgroundColor="Transparent" TextColor="{AppThemeBinding Light=#24364A, Dark=#EAF5FC}" SemanticProperties.Description="Downloads" />
+          <Button x:Name="NavSearchBtn" Grid.Column="1" Text="⌕" Clicked="OnToolbarSearch" FontSize="27" Padding="0" HeightRequest="40" CornerRadius="16"
+                  BackgroundColor="Transparent" TextColor="{AppThemeBinding Light=#24364A, Dark=#EAF5FC}" SemanticProperties.Description="Search or enter address" />
+          <Button x:Name="NavMenuBtn" Grid.Column="2" Text="⋯" Clicked="OnToolbarMenu" FontSize="23" Padding="0" HeightRequest="42" WidthRequest="46" CornerRadius="17"
+                  BackgroundColor="{DynamicResource Accent}" TextColor="White" SemanticProperties.Description="Full browser control center" />
+          <Grid x:Name="NavTabsBtn" Grid.Column="3" HeightRequest="40" BackgroundColor="Transparent" SemanticProperties.Description="Tabs">
+            <Grid.GestureRecognizers><TapGestureRecognizer Tapped="OnToolbarTabsTap" /></Grid.GestureRecognizers>
+            <Border WidthRequest="24" HeightRequest="24" StrokeThickness="2" StrokeShape="RoundRectangle 7" BackgroundColor="Transparent"
+                    Stroke="{AppThemeBinding Light=#24364A, Dark=#EAF5FC}" HorizontalOptions="Center" VerticalOptions="Center">
+              <Label x:Name="NavTabsCount" Text="1" FontSize="11" FontAttributes="Bold" HorizontalOptions="Center" VerticalOptions="Center"
+                     TextColor="{AppThemeBinding Light=#24364A, Dark=#EAF5FC}" />
+            </Border>
+          </Grid>
+          <Button x:Name="NavQuickSettingsBtn" Grid.Column="4" Text="⚙" Clicked="OnQuickSettings" FontSize="22" Padding="0" HeightRequest="40" CornerRadius="16"
+                  BackgroundColor="Transparent" TextColor="{AppThemeBinding Light=#24364A, Dark=#EAF5FC}" SemanticProperties.Description="Quick settings" />
+        </Grid>
+      </Border>
+      <Button x:Name="NavBackBtn" IsVisible="False" IsEnabled="False" />
+      <Button x:Name="NavForwardBtn" IsVisible="False" IsEnabled="False" />
+    </Grid>
+    
+    <Border x:Name="AddressSuggestions" IsVisible="False" ZIndex="20"
+            HorizontalOptions="Fill" VerticalOptions="Start" Margin="10,58,10,0"
+            Stroke="{AppThemeBinding Light=#D5DCEB, Dark=#33405C}" StrokeThickness="1"
+            StrokeShape="RoundRectangle 22" Padding="6"
+            BackgroundColor="{AppThemeBinding Light=#FFFFFF, Dark=#1A2133}">
+      <Border.Shadow><Shadow Brush="Black" Opacity="0.20" Radius="14" Offset="0,5" /></Border.Shadow>
+      <ScrollView x:Name="SuggestScroll" MaximumHeightRequest="340">
+        <VerticalStackLayout x:Name="AddressSuggestionRows" Spacing="0" />
+      </ScrollView>
+    </Border>
+    <Grid x:Name="MenuLayer" IsVisible="False" BackgroundColor="#55000000">
+      <Grid.GestureRecognizers><TapGestureRecognizer Tapped="OnCloseMenu" /></Grid.GestureRecognizers>
+      <Border x:Name="MenuPanel" Stroke="{AppThemeBinding Light=#E5E7EF, Dark=#403D54}" StrokeThickness="1" StrokeShape="RoundRectangle 24"
+              HorizontalOptions="Fill" VerticalOptions="End" Margin="8,8,8,54" Padding="8"
+              BackgroundColor="{AppThemeBinding Light=#F7FFFFFF, Dark=#F51A2A40}">
+        <VerticalStackLayout Spacing="8">
+          <Grid ColumnDefinitions="*,Auto" Padding="8,3">
+            <VerticalStackLayout Spacing="1" VerticalOptions="Center">
+              <Label Text="Control Center" FontSize="16" FontAttributes="Bold" TextColor="{AppThemeBinding Light=#20283A, Dark=#F3F5FC}" />
+              <Label Text="BROWSER  •  PRIVACY  •  TOOLS" FontSize="9" CharacterSpacing="1.1" TextColor="{AppThemeBinding Light=#7A8499, Dark=#A7B4C8}" />
+            </VerticalStackLayout>
+            <Button Grid.Column="1" Text="✕" Clicked="OnCloseMenu" BackgroundColor="Transparent" TextColor="{AppThemeBinding Light=#526176, Dark=#DCE7F5}" Padding="8,0" HeightRequest="32" />
+          </Grid>
+          <ScrollView x:Name="MenuScroll" MaximumHeightRequest="470"><VerticalStackLayout x:Name="MenuList" Spacing="0" /></ScrollView>
+        </VerticalStackLayout>
+      </Border>
+    </Grid>
+    <Grid x:Name="QuickSettingsLayer" IsVisible="False" ZIndex="25" BackgroundColor="#55000000">
+      <Grid.GestureRecognizers><TapGestureRecognizer Tapped="OnCloseQuickSettings" /></Grid.GestureRecognizers>
+      <Border x:Name="QuickSettingsPanel" Stroke="{AppThemeBinding Light=#E5E7EF, Dark=#403D54}" StrokeThickness="1"
+              StrokeShape="RoundRectangle 24" HorizontalOptions="Fill" VerticalOptions="End" Margin="8,8,8,54" Padding="12"
+              BackgroundColor="{AppThemeBinding Light=#F7FFFFFF, Dark=#F51A2A40}">
+        <VerticalStackLayout Spacing="8">
+          <Grid ColumnDefinitions="*,Auto" Padding="6,2">
+            <VerticalStackLayout Spacing="1" VerticalOptions="Center">
+              <Label Text="Quick Settings" FontSize="16" FontAttributes="Bold" TextColor="{AppThemeBinding Light=#20283A, Dark=#F3F5FC}" />
+              <Label Text="YOUR MOST-USED CONTROLS" FontSize="9" CharacterSpacing="1.1" TextColor="{AppThemeBinding Light=#7A8499, Dark=#A7B4C8}" />
+            </VerticalStackLayout>
+            <Button Grid.Column="1" Text="✕" Clicked="OnCloseQuickSettings" BackgroundColor="Transparent" TextColor="{AppThemeBinding Light=#526176, Dark=#DCE7F5}" Padding="8,0" HeightRequest="32" />
+          </Grid>
+          <ScrollView MaximumHeightRequest="410"><VerticalStackLayout x:Name="QuickSettingsList" Spacing="2" /></ScrollView>
+        </VerticalStackLayout>
+      </Border>
+    </Grid>
+  </Grid>
+</ContentPage>

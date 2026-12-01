@@ -1,0 +1,85 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ApplicationTitle>SurfPlay</ApplicationTitle>
+    <ApplicationId>com.personal.surfplay</ApplicationId>
+    <ApplicationDisplayVersion>3.20.7</ApplicationDisplayVersion>
+    <ApplicationVersion>81</ApplicationVersion>
+    <SupportedOSPlatformVersion>29.0</SupportedOSPlatformVersion>
+    <RuntimeIdentifiers>android-arm64;android-arm;android-x64</RuntimeIdentifiers>
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+    <AndroidEnableMarshalMethods>false</AndroidEnableMarshalMethods>
+    <AndroidUseAssemblyStore>false</AndroidUseAssemblyStore>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <SkipValidateMauiImplicitPackageReferences>true</SkipValidateMauiImplicitPackageReferences>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <NuGetAuditLevel>low</NuGetAuditLevel>
+    <NoWarn>$(NoWarn);NU1608;CA1416;CA1422;CS0618;CS0612</NoWarn>
+  </PropertyGroup>
+  <PropertyGroup>
+    <SurfPlayAot Condition="'$(SurfPlayAot)' == ''">false</SurfPlayAot>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugSymbols>false</DebugSymbols>
+    <DebugType>none</DebugType>
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+    <PublishTrimmed>false</PublishTrimmed>
+    <RunAOTCompilation>false</RunAOTCompilation>
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' And '$(SurfPlayAot)' == 'true'">
+    <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>partial</TrimMode>
+    <RunAOTCompilation>true</RunAOTCompilation>
+    <AndroidEnableProfiledAot>true</AndroidEnableProfiledAot>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' And '$(SURFPLAY_KEYSTORE_PATH)' != '' And Exists('$(SURFPLAY_KEYSTORE_PATH)')">
+    <AndroidKeyStore>true</AndroidKeyStore>
+    <AndroidSigningKeyStore>$(SURFPLAY_KEYSTORE_PATH)</AndroidSigningKeyStore>
+    <AndroidSigningKeyAlias>surfplay</AndroidSigningKeyAlias>
+    <AndroidSigningKeyPass>$(SURFPLAY_KS_PASS)</AndroidSigningKeyPass>
+    <AndroidSigningStorePass>$(SURFPLAY_KS_PASS)</AndroidSigningStorePass>
+  </PropertyGroup>
+  <ItemGroup>
+    <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#F7FBFF" BaseSize="300,190" />
+    <MauiImage Include="Resources\Images\stream_surf_logo.png" />
+    <MauiImage Include="Resources\Images\surfplay_mark.png" />
+    <MauiImage Include="Resources\Images\surfplay_app_small.png" />
+    <MauiImage Include="Resources\Images\ic_tune.svg" />
+    <MauiImage Include="Resources\Images\ic_shield.svg" />
+    <MauiImage Include="Resources\Images\ic_pip.svg" />
+    <MauiImage Include="Resources\Images\ic_download.svg" />
+    <MauiImage Include="Resources\Images\start_wallpaper_dark.jpg" />
+    <MauiImage Include="Resources\Images\start_wallpaper_light.jpg" />
+    <MauiImage Include="Resources\Images\wallpaper_aurora_light.png" />
+    <MauiImage Include="Resources\Images\wallpaper_aurora_dark.png" />
+    <MauiImage Include="Resources\Images\wallpaper_peach_light.png" />
+    <MauiImage Include="Resources\Images\wallpaper_peach_dark.png" />
+    <MauiImage Include="Resources\Images\wallpaper_ocean_light.png" />
+    <MauiImage Include="Resources\Images\wallpaper_ocean_dark.png" />
+    <MauiImage Include="Resources\Images\wallpaper_mist_light.png" />
+    <MauiImage Include="Resources\Images\wallpaper_mist_dark.png" />
+    <MauiImage Include="Resources\Images\developer_profile.png" />
+    <MauiImage Include="Resources\Images\tab_home.svg" BaseSize="24,24" />
+    <MauiImage Include="Resources\Images\tab_browser.svg" BaseSize="24,24" />
+    <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appicon_foreground.png" Color="#00FFFFFF" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="YoutubeExplode" Version="*" />
+    <PackageReference Include="Xamarin.AndroidX.Webkit" Version="*" />
+    <PackageReference Include="Xamarin.AndroidX.Media3.ExoPlayer" Version="*" />
+    <PackageReference Include="Xamarin.AndroidX.Media3.Database" Version="*" />
+    <PackageReference Include="Xamarin.AndroidX.Media3.Session" Version="*" />
+    <PackageReference Include="Xamarin.AndroidX.Media3.UI" Version="*" />
+    <PackageReference Include="Xamarin.AndroidX.Media3.ExoPlayer.Hls" Version="*" />
+  </ItemGroup>
+</Project>
