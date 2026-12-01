@@ -93,15 +93,21 @@ public partial class BrowserPage
         AppToast.Show(message, ToastKind.Info);
     }
 
-    static Task DownloadUrl(string url, string referer, bool image)
+    async Task DownloadUrl(string url, string referer, bool image)
     {
-        var name = System.IO.Path.GetFileNameWithoutExtension(new Uri(url).AbsolutePath);
+        string fileName;
+        try { fileName = System.IO.Path.GetFileName(new Uri(url).AbsolutePath); }
+        catch { fileName = image ? "image" : "download"; }
+        if (string.IsNullOrWhiteSpace(fileName)) fileName = image ? "image" : "download";
+        if (!await PremiumDialog.ConfirmAsync(this, "Download this file?", fileName + "\nFrom: " + HostOf(url), "Download", "Cancel")) return;
         var it = new Intent(Platform.AppContext, typeof(DownloadService));
         it.PutExtra("url", url);
         it.PutExtra("ref", referer);
-        it.PutExtra("t", string.IsNullOrWhiteSpace(name) ? (image ? "image" : "download") : name);
-        _ = DownloadService.LaunchAsync(it, image ? "Image" : "Download");
-        return Task.CompletedTask;
+        it.PutExtra("t", System.IO.Path.GetFileNameWithoutExtension(fileName));
+        it.PutExtra("fn", fileName);
+        var started = await DownloadService.LaunchAsync(it, fileName);
+        if (started) AppToast.Banner("Download started", fileName, ToastKind.Success, () => _ = NavigationService.OpenDownloads());
+        else AppToast.Show("Download was not started. Try again.", ToastKind.Warning);
     }
 
     static async Task ShareLink(string url, string? title)

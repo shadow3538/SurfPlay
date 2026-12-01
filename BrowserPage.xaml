@@ -128,14 +128,14 @@
       
       <Border Grid.Row="2" x:Name="BottomChrome" StrokeThickness="0"
               BackgroundColor="{AppThemeBinding Light=#F7FAFF, Dark=#0D1928}"
-              Padding="12,2" HeightRequest="46">
+              Padding="12,2,12,14" HeightRequest="58">
         <Grid ColumnDefinitions="*,*,*,*,*" ColumnSpacing="0">
           <Button x:Name="NavDownloadBtn" Grid.Column="0" Text="⬇" Clicked="OnToolbarDownloads" FontSize="21" Padding="0" HeightRequest="40" CornerRadius="16"
                   BackgroundColor="Transparent" TextColor="{AppThemeBinding Light=#24364A, Dark=#EAF5FC}" SemanticProperties.Description="Downloads" />
-          <Button x:Name="NavSearchBtn" Grid.Column="1" Text="⌕" Clicked="OnToolbarSearch" FontSize="27" Padding="0" HeightRequest="40" CornerRadius="16"
-                  BackgroundColor="Transparent" TextColor="{AppThemeBinding Light=#24364A, Dark=#EAF5FC}" SemanticProperties.Description="Search or enter address" />
-          <Button x:Name="NavMenuBtn" Grid.Column="2" Text="⋯" Clicked="OnToolbarMenu" FontSize="23" Padding="0" HeightRequest="42" WidthRequest="46" CornerRadius="17"
-                  BackgroundColor="{DynamicResource Accent}" TextColor="White" SemanticProperties.Description="Full browser control center" />
+          <Button x:Name="NavSearchBtn" Grid.Column="1" Text="▣" Clicked="OnOpenBookmarks" FontSize="27" Padding="0" HeightRequest="40" CornerRadius="16"
+                  BackgroundColor="Transparent" TextColor="{AppThemeBinding Light=#24364A, Dark=#EAF5FC}" SemanticProperties.Description="Bookmarks" />
+          <Button x:Name="NavMenuBtn" Grid.Column="2" Text="⋯" Clicked="OnQuickSettings" FontSize="23" Padding="0" HeightRequest="42" WidthRequest="46" CornerRadius="17"
+                  BackgroundColor="{DynamicResource Accent}" TextColor="White" SemanticProperties.Description="Quick settings" />
           <Grid x:Name="NavTabsBtn" Grid.Column="3" HeightRequest="40" BackgroundColor="Transparent" SemanticProperties.Description="Tabs">
             <Grid.GestureRecognizers><TapGestureRecognizer Tapped="OnToolbarTabsTap" /></Grid.GestureRecognizers>
             <Border WidthRequest="24" HeightRequest="24" StrokeThickness="2" StrokeShape="RoundRectangle 7" BackgroundColor="Transparent"
@@ -144,8 +144,8 @@
                      TextColor="{AppThemeBinding Light=#24364A, Dark=#EAF5FC}" />
             </Border>
           </Grid>
-          <Button x:Name="NavQuickSettingsBtn" Grid.Column="4" Text="⚙" Clicked="OnQuickSettings" FontSize="22" Padding="0" HeightRequest="40" CornerRadius="16"
-                  BackgroundColor="Transparent" TextColor="{AppThemeBinding Light=#24364A, Dark=#EAF5FC}" SemanticProperties.Description="Quick settings" />
+          <Button x:Name="NavQuickSettingsBtn" Grid.Column="4" Text="⌕" Clicked="OnToolbarSearch" FontSize="22" Padding="0" HeightRequest="40" CornerRadius="16"
+                  BackgroundColor="Transparent" TextColor="{AppThemeBinding Light=#24364A, Dark=#EAF5FC}" SemanticProperties.Description="Search or enter address" />
         </Grid>
       </Border>
       <Button x:Name="NavBackBtn" IsVisible="False" IsEnabled="False" />

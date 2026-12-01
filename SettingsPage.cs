@@ -57,7 +57,7 @@ public class SettingsPage : ContentPage
         _root.Add(settingsHeading);
 
         QualityPolicy.Initialize();
-        AddSection("Player & Quality", "Autoplay, video quality, background playback", "player quality media playback video autoplay background resolution youtube native player battery audio only wifi mobile data notification", body =>
+        AddSection("Media & Playback", "Video quality, autoplay and background audio", "media playback player quality video autoplay background resolution youtube native player battery audio only wifi mobile data notification", body =>
         {
             SubHead(body, "Playback");
             SettingsKit.Toggle(body, "⏭", "Autoplay", "Automatically play the next video", AutoPlay.Key, true, v => AutoPlay.Enabled = v);
@@ -105,7 +105,7 @@ public class SettingsPage : ContentPage
             });
         });
 
-        AddSection("Browser", "Search, tabs, reading and the browser start screen", "browser search engine tabs session incognito private shortcuts start screen customize customization wallpaper themes accent color top stories news sources articles copy text selection reading desktop", body =>
+        AddSection("Browser & Search", "Search engine, tabs, reading and start screen", "browser search engine tabs session incognito private shortcuts start screen customize customization wallpaper themes accent color top stories news sources articles copy text selection reading desktop", body =>
         {
             SubHead(body, "Search & history");
             SettingsKit.Row(body, "⌕", "Default search engine", "Used when searching from the address bar", () => Preferences.Get("browser_search_engine", "Google"), async () =>
@@ -165,7 +165,7 @@ public class SettingsPage : ContentPage
             });
         });
 
-        AddSection("Privacy & Data", "Ads, cookies, history, cache and data saver", "privacy security https ssl certificate mixed content data adblock ads cookies safe browsing tracker clear cache browsing history data saver images memory preload mobile", body =>
+        AddSection("Privacy & Security", "Protection, permissions, cookies and browsing data", "privacy security https ssl certificate mixed content data adblock ads cookies safe browsing tracker clear cache browsing history data saver images memory preload mobile", body =>
         {
             SubHead(body, "Privacy");
             SettingsKit.Toggle(body, "🚫", "Ad blocker", "Blocks ads in supported network requests", "adblock", true, v => AdBlock.Enabled = v);
@@ -226,7 +226,7 @@ public class SettingsPage : ContentPage
             SettingsKit.Info(body, "📶", "Current network", NetworkManager.Profile + (DataSaver.Active ? " · data saver active" : " · data saver inactive"));
         });
 
-        AddSection("Appearance & About", "Theme, colours, backgrounds, version and developer", "appearance theme light dark system colour color palette picture background browser home wallpaper glass gesture bar about version developer", body =>
+        AddSection("Appearance & Theme", "App theme, colours, wallpaper and visual style", "appearance theme light dark system colour color palette picture background browser home wallpaper glass wallpaper", body =>
         {
             SubHead(body, "Appearance");
             SettingsKit.Toggle(body, "◈", "Frosted Glass UI", "Translucent surfaces with lightweight highlights; no live background blur", "surfplay_glass_enabled", true, _ => { GlassDesign.Enabled = Preferences.Get("surfplay_glass_enabled", true); GlassDesign.RefreshAll(); });
@@ -239,9 +239,14 @@ public class SettingsPage : ContentPage
                 AppToast.Show("SurfPlay theme updated.", ToastKind.Success);
             });
             SettingsKit.Row(body, "🖼", "Create theme from picture", "Extract a matching color palette from your photo", () => Preferences.Get(ThemePalette.SourceKey, "color") == "picture" ? "Photo palette" : "Choose picture", async () => { await ThemePalette.ChoosePictureAsync(this); });
-            SettingsKit.Row(body, "🖼", "Start screen wallpaper", "Choose a built-in wallpaper, colour or your own picture", () => Preferences.Get(BrowserBackground.ModeKey, 0) switch { 1 => "Colour", 2 => "Your picture", 3 => Preferences.Get(BrowserBackground.WallpaperKey, "wallpaper_aurora") switch { "wallpaper_peach" => "Peach", "wallpaper_ocean" => "Ocean", "wallpaper_mist" => "Mist", _ => "Aurora" }, _ => "Default" }, () => BrowserBackground.ChooseAsync(this));
-            SettingsKit.Toggle(body, "▁", "Hide gesture bar", "Hides the bottom navigation bar. Swipe up from the edge to show it briefly", SystemUi.HideNavKey, true, _ => SystemUi.Apply());
-            SubHead(body, "About");
+            SettingsKit.Row(body, "🖼", "Start screen wallpaper", "Choose a built-in wallpaper, colour or your own picture", () => Preferences.Get(BrowserBackground.ModeKey, 0) switch { 1 => "Colour", 2 => "Your picture", 3 => Preferences.Get(BrowserBackground.WallpaperKey, "wallpaper_aurora") switch { "wallpaper_peach" => "Peach", "wallpaper_ocean" => "Ocean", "wallpaper_mist" => "Mist", "wallpaper_prism" => "Prism", "wallpaper_botanical" => "Botanical", "wallpaper_ember" => "Ember", _ => "Aurora" }, _ => "Default" }, () => BrowserBackground.ChooseAsync(this));
+        });
+
+        AddSection("Advanced Settings", "System behaviour, updates and app information", "advanced system navigation gesture bar hide bottom updates update checker release notes about version developer maintenance", body =>
+        {
+            SubHead(body, "System");
+            SettingsKit.Toggle(body, "▁", "Hide gesture bar", "Hides the bottom navigation bar. Swipe up from the edge to show it briefly", SystemUi.HideNavKey, false, _ => SystemUi.Apply());
+            SubHead(body, "Updates & about");
             SettingsKit.Toggle(body, "↻", "Check for updates automatically", "Looks at github.com once in a while and tells you when a new SurfPlay is released. Turn off to stay fully offline", UpdateChecker.EnabledKey, true);
             SettingsKit.Row(body, "⬇", "Check for updates now", "Find out if a newer SurfPlay is available", () => "v" + AppInfo.VersionString, () => UpdateChecker.CheckAsync(true));
             SettingsKit.Row(body, "ⓘ", "About SurfPlay", "Release notes and version information", () => "v" + AppInfo.VersionString, NavigationService.OpenAbout);
@@ -330,8 +335,9 @@ public class SettingsPage : ContentPage
 
     static string SectionGlyph(string title) => title switch
     {
-        "Player & Quality" => "play", "Browser" => "globe", "Downloads" => "download",
-        "Privacy & Data" => "shield-check", "Appearance & About" => "theme", _ => "info"
+        "Media & Playback" => "play", "Browser & Search" => "globe", "Downloads" => "download",
+        "Privacy & Security" => "shield-check", "Appearance & Theme" => "theme",
+        "Advanced Settings" => "sliders", _ => "info"
     };
 
     void FilterSections()

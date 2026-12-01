@@ -52,7 +52,7 @@ public sealed class AddressSuggestionRow : Grid
         var normalUrl = dark ? UrlDark : UrlLight;
         var match = dark ? MatchDark : MatchLight;
 
-        _glyph.Content = Icons.Create(s.Kind switch { SuggestionKind.Search => "search", SuggestionKind.Go => "arrow-up-right", SuggestionKind.Bookmark => "star-fill", SuggestionKind.RecentSearch => "clock", SuggestionKind.Paste => "list", SuggestionKind.CopyLink => "copy", SuggestionKind.ShareLink => "arrow-up-right", _ => "clock" }, 19, match);
+        _glyph.Content = Icons.Create(s.Kind switch { SuggestionKind.Search => "search", SuggestionKind.Go => "arrow-up-right", SuggestionKind.Bookmark => "star-fill", SuggestionKind.RecentSearch => "clock", SuggestionKind.Paste => "clipboard", SuggestionKind.CopyLink => "copy", SuggestionKind.ShareLink => "arrow-up-right", _ => "clock" }, 19, match);
         _badge.Text = s.Kind switch { SuggestionKind.Bookmark => "BOOKMARK", SuggestionKind.History => "HISTORY", SuggestionKind.RecentSearch => "RECENT SEARCH", _ => "" };
         _badge.IsVisible = _badge.Text.Length > 0;
 

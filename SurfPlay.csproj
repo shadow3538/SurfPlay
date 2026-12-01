@@ -8,8 +8,8 @@
     <Nullable>enable</Nullable>
     <ApplicationTitle>SurfPlay</ApplicationTitle>
     <ApplicationId>com.personal.surfplay</ApplicationId>
-    <ApplicationDisplayVersion>3.20.7</ApplicationDisplayVersion>
-    <ApplicationVersion>81</ApplicationVersion>
+    <ApplicationDisplayVersion>3.28.3</ApplicationDisplayVersion>
+    <ApplicationVersion>93</ApplicationVersion>
     <SupportedOSPlatformVersion>29.0</SupportedOSPlatformVersion>
     <RuntimeIdentifiers>android-arm64;android-arm;android-x64</RuntimeIdentifiers>
     <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
@@ -68,6 +68,13 @@
     <MauiImage Include="Resources\Images\wallpaper_ocean_dark.png" />
     <MauiImage Include="Resources\Images\wallpaper_mist_light.png" />
     <MauiImage Include="Resources\Images\wallpaper_mist_dark.png" />
+    <MauiImage Include="Resources\Images\wallpaper_prism_light.svg" />
+    <MauiImage Include="Resources\Images\wallpaper_prism_dark.svg" />
+    <MauiImage Include="Resources\Images\wallpaper_botanical_light.svg" />
+    <MauiImage Include="Resources\Images\wallpaper_botanical_dark.svg" />
+    <MauiImage Include="Resources\Images\wallpaper_ember_light.svg" />
+    <MauiImage Include="Resources\Images\wallpaper_ember_dark.svg" />
+
     <MauiImage Include="Resources\Images\developer_profile.png" />
     <MauiImage Include="Resources\Images\tab_home.svg" BaseSize="24,24" />
     <MauiImage Include="Resources\Images\tab_browser.svg" BaseSize="24,24" />

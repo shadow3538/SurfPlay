@@ -70,7 +70,8 @@ public static class QuickAccess
 {
     const string Name = "quick";
     const string SeededKey = "quick_seeded_v1";
-    public const int Max = 12;
+    const string MediaHubMigratedKey = "quick_media_hub_migrated_v1";
+    public const int Max = 20;
 
     static readonly (string Title, string Url)[] Defaults =
     {
@@ -87,12 +88,43 @@ public static class QuickAccess
             Store.Save(Name, Defaults.Select(d => new FeedItem(d.Url, d.Title, "", "", default)).ToList());
             Preferences.Set(SeededKey, true);
         }
-        return Store.Load(Name);
+
+        var items = Store.Load(Name);
+        if (!Preferences.Get(MediaHubMigratedKey, false))
+        {
+            var mediaShortcuts = new (string Title, string Url)[]
+            {
+                ("YouTube", "https://m.youtube.com"),
+                ("Facebook", "https://m.facebook.com"),
+                ("Instagram", "https://www.instagram.com"),
+                ("TikTok", "https://www.tiktok.com"),
+                ("X", "https://x.com"),
+                ("Vimeo", "https://vimeo.com"),
+                ("Dailymotion", "https://www.dailymotion.com"),
+                ("Google", "https://www.google.com")
+            };
+
+            foreach (var shortcut in mediaShortcuts.Reverse())
+            {
+                if (items.Any(x => string.Equals(x.Id, shortcut.Url, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                items.Insert(0, new FeedItem(shortcut.Url, shortcut.Title, "", "", default));
+            }
+
+            if (items.Count > Max) items.RemoveRange(Max, items.Count - Max);
+            Store.Save(Name, items);
+            Preferences.Set(MediaHubMigratedKey, true);
+        }
+        return items;
     }
 
     public static void Save(List<FeedItem> items) => Store.Save(Name, items);
 
-    public static void ResetToDefaults() => Store.Save(Name, Defaults.Select(d => new FeedItem(d.Url, d.Title, "", "", default)).ToList());
+    public static void ResetToDefaults()
+    {
+        Store.Save(Name, Defaults.Select(d => new FeedItem(d.Url, d.Title, "", "", default)).ToList());
+        Preferences.Set(MediaHubMigratedKey, true);
+    }
 }
 
 public static class SearchHistory

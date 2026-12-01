@@ -11,7 +11,7 @@ public sealed class MainShell : NavigationPage
 
     public DownloadTab HomePage => _homePage ??= new DownloadTab
     {
-        Title = "Media Hub",
+        Title = "Media",
         BackgroundColor = SurfPlayDesign.Page
     };
 

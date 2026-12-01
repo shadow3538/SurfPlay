@@ -23,7 +23,10 @@ public static class ThemePalette
         ("Emerald", "#21866B", "Fresh green"), ("Rose", "#C45B78", "Soft pink-red"),
         ("Sunset Orange", "#C66A3D", "Warm orange"), ("Sky Cyan", "#16C6D8", "Bright cyan"),
         ("Ruby Red", "#B84252", "Bold red"), ("Golden Amber", "#A87518", "Warm gold"),
-        ("Graphite", "#626B7B", "Neutral grey-blue"), ("Teal", "#258C86", "Cool teal")
+        ("Graphite", "#626B7B", "Neutral grey-blue"), ("Teal", "#258C86", "Cool teal"),
+        ("Lavender Mist", "#9277D8", "Soft lavender"), ("Coral", "#E07868", "Warm coral"),
+        ("Mint Leaf", "#4B9A7C", "Fresh mint"), ("Indigo", "#4F65B8", "Deep indigo"),
+        ("Berry", "#A64F83", "Rich berry"), ("Glacier", "#4B9DB8", "Cool glacier blue")
     };
 
     public static Color Accent

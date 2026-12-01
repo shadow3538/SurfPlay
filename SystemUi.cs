@@ -16,7 +16,7 @@ public static class SystemUi
             var controller = WindowCompat.GetInsetsController(window, decor);
             if (controller == null) return;
             var bars = WindowInsetsCompat.Type.NavigationBars();
-            if (Preferences.Get(HideNavKey, true))
+            if (Preferences.Get(HideNavKey, false))
             {
                 controller.SystemBarsBehavior = WindowInsetsControllerCompat.BehaviorShowTransientBarsBySwipe;
                 controller.Hide(bars);

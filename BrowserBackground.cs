@@ -16,7 +16,10 @@ public static class BrowserBackground
         ("Aurora", "wallpaper_aurora", "Soft violet and blue light"),
         ("Peach", "wallpaper_peach", "Warm peach and cream"),
         ("Ocean", "wallpaper_ocean", "Calm blue gradients"),
-        ("Mist", "wallpaper_mist", "Quiet grey and sky tones")
+        ("Mist", "wallpaper_mist", "Quiet grey and sky tones"),
+        ("Prism", "wallpaper_prism", "Soft violet, teal and rose light"),
+        ("Botanical", "wallpaper_botanical", "Calm green and warm natural tones"),
+        ("Ember", "wallpaper_ember", "Warm coral and sunset gradients")
     };
     const int MaxEdge = 1440;
 

@@ -330,7 +330,13 @@ public partial class BrowserPage : ContentPage
     public void ApplyStartPagePreferences()
     {
         var privateStart = _tabs.Count > _tab && _tabs[_tab].IsIncognito;
-        QuickGlass.IsVisible = !privateStart && Preferences.Get("start_show_quick_access", true);
+        var showQuickAccess = Preferences.Get("start_show_quick_access", true);
+        QuickGlass.IsVisible = !privateStart;
+        QuickTitle.IsVisible = !privateStart && showQuickAccess;
+        QuickEditBtn.IsVisible = !privateStart && showQuickAccess;
+        StartLinks.IsVisible = !privateStart && showQuickAccess;
+        QuickEmpty.IsVisible = !privateStart && showQuickAccess && QuickAccess.Load().Count == 0;
+        StartCustomizeBtn.IsVisible = !privateStart;
         BrowserChipsCard.IsVisible = !privateStart && Preferences.Get("start_show_browser_tools", true);
         PrivacyCard.IsVisible = !privateStart && Preferences.Get("start_show_privacy_card", true);
     }
@@ -698,17 +704,17 @@ public partial class BrowserPage : ContentPage
 
     bool _menuBuilt;
     int _menuTabCount = -1;
+    Grid? _quickSettingsCards;
+    int _quickSettingsCardIndex;
     async void OnMenu(object? s, EventArgs e)
     {
         if (QuickSettingsLayer.IsVisible) await CloseQuickSettingsAsync();
         if (MenuLayer.IsVisible) { await CloseMenuAsync(); return; }
-        if (!_menuBuilt || _menuTabCount != _tabs.Count)
-        {
-            MenuList.Clear();
-            BuildMenu();
-            _menuBuilt = true;
-            _menuTabCount = _tabs.Count;
-        }
+        // Navigation availability changes after every page load, so rebuild the small menu on open.
+        MenuList.Clear();
+        BuildMenu();
+        _menuBuilt = true;
+        _menuTabCount = _tabs.Count;
         MenuLayer.IsVisible = true;
         MenuLayer.Opacity = 1;
         MenuPanel.Opacity = 1;
@@ -778,10 +784,34 @@ public partial class BrowserPage : ContentPage
             v.GestureRecognizers.Add(tp);
             row.Add(v, col, 0);
         }
-        Btn(0, "arrow-left", "Back", canBack, () => { Plat?.GoBack(); return Task.CompletedTask; });
-        Btn(1, "arrow-right", "Forward", canFwd, () => { Plat?.GoForward(); return Task.CompletedTask; });
-        Btn(2, "refresh", "Reload", canReload, () => { Plat?.Reload(); return Task.CompletedTask; });
+        Btn(0, "arrow-left", "Back", canBack, NavigateBackFromControlCenter);
+        Btn(1, "arrow-right", "Forward", canFwd, NavigateForwardFromControlCenter);
+        Btn(2, "refresh", "Reload", canReload, ReloadFromControlCenter);
         MenuList.Add(row);
+    }
+
+
+    Task NavigateBackFromControlCenter()
+    {
+        var active = Plat;
+        if (!Start.IsVisible && active?.CanGoBack() == true) active.GoBack();
+        Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(80), UpdateBrowserNavigationUi);
+        return Task.CompletedTask;
+    }
+
+    Task NavigateForwardFromControlCenter()
+    {
+        var active = Plat;
+        if (!Start.IsVisible && active?.CanGoForward() == true) active.GoForward();
+        Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(80), UpdateBrowserNavigationUi);
+        return Task.CompletedTask;
+    }
+
+    Task ReloadFromControlCenter()
+    {
+        var active = Plat;
+        if (!Start.IsVisible && active != null) active.Reload();
+        return Task.CompletedTask;
     }
 
     async Task OpenQuickSettingsAsync()
@@ -811,6 +841,9 @@ public partial class BrowserPage : ContentPage
     void BuildQuickSettings()
     {
         QuickSettingsList.Clear();
+        _quickSettingsCardIndex = 0;
+        _quickSettingsCards = new Grid { ColumnSpacing = 10, RowSpacing = 10, ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star) } };
+        QuickSettingsList.Add(_quickSettingsCards);
         QuickToggle("shield-check", "Ad & tracker blocking", "Protect websites from known trackers", AdBlock.Enabled, enabled =>
         {
             AdBlock.Enabled = enabled;
@@ -833,32 +866,56 @@ public partial class BrowserPage : ContentPage
         QuickAction("sliders", "All browser settings", NavigationService.OpenSettings);
     }
 
+    void AddQuickSettingsCard(View view, bool fullWidth = false)
+    {
+        if (_quickSettingsCards == null) return;
+        var index = _quickSettingsCardIndex++;
+        var row = index / 2;
+        var col = index % 2;
+        while (_quickSettingsCards.RowDefinitions.Count <= row) _quickSettingsCards.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        _quickSettingsCards.Add(view, fullWidth ? 0 : col, row);
+        if (fullWidth) Grid.SetColumnSpan(view, 2);
+    }
+
+    Border QuickSettingsCard(View content, double minHeight = 116)
+    {
+        var card = new Border
+        {
+            Padding = new Thickness(10, 10), MinimumHeightRequest = minHeight,
+            StrokeThickness = 1, Stroke = Tokens.Get(SurfPlayDesign.Dark ? "BorderDark" : "BorderLight"),
+            BackgroundColor = Tokens.Get(SurfPlayDesign.Dark ? "SurfaceDark" : "SurfaceLight"),
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 18 }, Content = content
+        };
+        return card;
+    }
+
     void QuickToggle(string glyph, string title, string subtitle, bool value, Action<bool> changed)
     {
-        var toggle = new Switch { IsToggled = value, OnColor = Tokens.Get("Accent"), ThumbColor = Colors.White, VerticalOptions = LayoutOptions.Center };
+        var toggle = new Switch { IsToggled = value, OnColor = Tokens.Get("Accent"), ThumbColor = Colors.White, HorizontalOptions = LayoutOptions.End, VerticalOptions = LayoutOptions.Center };
         toggle.Toggled += (_, e) => changed(e.Value);
-        var text = new VerticalStackLayout { Spacing = 1, VerticalOptions = LayoutOptions.Center };
-        text.Add(new Label { Text = title, FontSize = 13, FontAttributes = FontAttributes.Bold, TextColor = SurfPlayDesign.Text });
-        text.Add(new Label { Text = subtitle, FontSize = 10, TextColor = SurfPlayDesign.Muted, MaxLines = 1, LineBreakMode = LineBreakMode.TailTruncation });
-        var row = new Grid { Padding = new Thickness(8, 6), ColumnSpacing = 10,
-            ColumnDefinitions = { new ColumnDefinition(new GridLength(30)), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) } };
-        row.Add(Icons.Tile(glyph, 30, 18), 0, 0);
-        row.Add(text, 1, 0);
-        row.Add(toggle, 2, 0);
-        QuickSettingsList.Add(row);
+        var top = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) } };
+        top.Add(Icons.Tile(glyph, 40, 21), 0, 0);
+        top.Add(toggle, 1, 0);
+        var text = new VerticalStackLayout { Spacing = 2, VerticalOptions = LayoutOptions.End };
+        text.Add(new Label { Text = title, FontSize = 12, FontAttributes = FontAttributes.Bold, TextColor = SurfPlayDesign.Text, MaxLines = 2 });
+        text.Add(new Label { Text = subtitle, FontSize = 9, TextColor = SurfPlayDesign.Muted, MaxLines = 2, LineBreakMode = LineBreakMode.TailTruncation });
+        var content = new VerticalStackLayout { Spacing = 8, Children = { top, text } };
+        AddQuickSettingsCard(QuickSettingsCard(content));
     }
 
     void QuickAction(string glyph, string title, Func<Task> action)
     {
-        var row = new Grid { Padding = new Thickness(8, 10), ColumnSpacing = 10,
-            ColumnDefinitions = { new ColumnDefinition(new GridLength(30)), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) } };
-        row.Add(Icons.Tile(glyph, 30, 18), 0, 0);
-        row.Add(new Label { Text = title, FontSize = 13, TextColor = SurfPlayDesign.Text, VerticalOptions = LayoutOptions.Center }, 1, 0);
-        row.Add(new Label { Text = "›", FontSize = 22, TextColor = SurfPlayDesign.Muted, VerticalOptions = LayoutOptions.Center }, 2, 0);
+        var content = new VerticalStackLayout { Spacing = 8 };
+        var top = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) } };
+        top.Add(Icons.Tile(glyph, 40, 21), 0, 0);
+        top.Add(Icons.Create("chevron-right", 18, SurfPlayDesign.Muted), 1, 0);
+        content.Add(top);
+        content.Add(new Label { Text = title, FontSize = 12, FontAttributes = FontAttributes.Bold, TextColor = SurfPlayDesign.Text, VerticalOptions = LayoutOptions.End });
+        var card = QuickSettingsCard(content, 96);
         var tap = new TapGestureRecognizer();
         tap.Tapped += async (_, _) => { await CloseQuickSettingsAsync(); await action(); };
-        row.GestureRecognizers.Add(tap);
-        QuickSettingsList.Add(row);
+        card.GestureRecognizers.Add(tap);
+        AddQuickSettingsCard(card, fullWidth: title == "All browser settings");
     }
 
     void BuildMenu()
@@ -866,7 +923,6 @@ public partial class BrowserPage : ContentPage
         MenuList.Clear();
         QuickRow();
         Divider();
-        Item("film", "Media Hub", () => NavigationService.Go(Destination.Home));
         Item("star", "Bookmarks", ShowBookmarks);
         Item("tabs", $"Tabs ({_tabs.Count})", () => ShowTabs());
         if (_closedTabs.Count > 0) Item("undo", $"Restore closed tab ({_closedTabs.Count})", RestoreClosedTab);
@@ -1060,17 +1116,21 @@ public partial class BrowserPage : ContentPage
     const string PipOnJs = """
     (function(){
       var videos=[].slice.call(document.querySelectorAll('video'));
-      videos.sort(function(a,b){return (b.videoWidth*b.videoHeight)-(a.videoWidth*a.videoHeight)});
-      var v=videos.find(function(x){var r=x.getBoundingClientRect();return r.width>80&&r.height>45&&!x.paused&&!x.ended;})||videos.find(function(x){return x.videoWidth>0&&x.videoHeight>0;});
+      var visible=function(v){var r=v.getBoundingClientRect();return r.width>80&&r.height>45&&r.bottom>0&&r.right>0&&r.top<innerHeight&&r.left<innerWidth;};
+      var playing=videos.filter(function(v){return !v.paused&&!v.ended&&v.readyState>=2&&v.videoWidth>0&&visible(v);});
+      playing.sort(function(a,b){var ar=a.getBoundingClientRect(),br=b.getBoundingClientRect();return br.width*br.height-ar.width*ar.height;});
+      var v=playing[0]||videos.find(function(x){return !x.paused&&!x.ended&&x.readyState>=2&&x.videoWidth>0;})||
+        videos.find(function(x){return x.readyState>=2&&x.videoWidth>0&&visible(x);});
       if(!v)return 'none';
       window.__spPipVideo=v;
       var style=document.getElementById('__sp_pip_css');
       if(!style){
         style=document.createElement('style');style.id='__sp_pip_css';
-        style.textContent='html.__sp_pip,html.__sp_pip body{width:100%!important;height:100%!important;margin:0!important;padding:0!important;overflow:hidden!important;background:#000!important}'+
+        style.textContent='html.__sp_pip,html.__sp_pip body{width:100%!important;height:100%!important;min-height:100%!important;margin:0!important;padding:0!important;overflow:hidden!important;background:#000!important}'+
           'html.__sp_pip .__sp_anc{transform:none!important;filter:none!important;perspective:none!important;contain:none!important;overflow:visible!important;clip-path:none!important;will-change:auto!important}'+
           'html.__sp_pip body *:not(.__sp_anc):not(video){visibility:hidden!important}'+
-          'html.__sp_pip video.__sp_v{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;z-index:2147483647!important;object-fit:contain!important;background:#000!important;visibility:visible!important;transform:none!important}';
+          'html.__sp_pip body video:not(.__sp_v){visibility:hidden!important}'+
+          'html.__sp_pip video.__sp_v{display:block!important;position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;z-index:2147483647!important;object-fit:contain!important;background:#000!important;visibility:visible!important;transform:none!important;margin:0!important}';
         document.documentElement.appendChild(style);
       }
       for(var a=v.parentElement;a&&a!==document.documentElement;a=a.parentElement)a.classList.add('__sp_anc');
@@ -1095,18 +1155,13 @@ public partial class BrowserPage : ContentPage
 
     Android.App.PictureInPictureParams BuildPipParams(bool autoEnter)
     {
-        var width = Math.Clamp(_pipWidth, 1, 239);
-        var height = Math.Clamp(_pipHeight, 1, 239);
+        var width = Math.Max(1, _pipWidth);
+        var height = Math.Max(1, _pipHeight);
         var ratio = Math.Clamp((double)width / height, 1d / 2.39d, 2.39d);
         var builder = new Android.App.PictureInPictureParams.Builder();
         builder.SetAspectRatio(new Android.Util.Rational((int)Math.Round(ratio * 1000), 1000));
-        try
-        {
-            var bounds = new Android.Graphics.Rect();
-            if (Plat != null && Plat.GetGlobalVisibleRect(bounds) && bounds.Width() > 0 && bounds.Height() > 0)
-                builder.SetSourceRectHint(bounds);
-        }
-        catch { }
+        // The WebView bounds are not the video's bounds; omitting a false source hint
+        // lets Android perform the PiP transition using the actual window geometry.
         if (Android.OS.Build.VERSION.SdkInt >= Android.OS.BuildVersionCodes.S)
         {
             builder.SetSeamlessResizeEnabled(true);
@@ -1220,6 +1275,8 @@ public partial class BrowserPage : ContentPage
         SetPipChrome(inPip);
         if (inPip)
         {
+            PlaybackService.AppVisible = true;
+            PlaybackState.AppResumed();
             Plat?.OnResume();
             Plat?.ResumeTimers();
         }
@@ -1786,6 +1843,7 @@ public partial class BrowserPage : ContentPage
                 }
             }
             catch { }
+            ScheduleAddressSuggestions();
         });
     }
 
@@ -1815,9 +1873,9 @@ public partial class BrowserPage : ContentPage
     void ScheduleAddressSuggestions()
     {
         var text = (Url.Text ?? string.Empty).Trim();
-        if (_tabs[_tab].IsIncognito || text.Length == 0 || string.Equals(text, _addressBaseline.Trim(), StringComparison.Ordinal))
+        if (_tabs[_tab].IsIncognito)
         {
-            HideAddressSuggestions();
+            _ = ShowAddressSuggestionsAsync(text, new List<AddressSuggestion>());
             return;
         }
         var seq = ++_suggestSeq;
@@ -1827,9 +1885,10 @@ public partial class BrowserPage : ContentPage
             try
             {
                 if (seq != _suggestSeq) return;
-                var matches = await AddressSuggester.QueryAsync(text);
+                var matches = text.Length == 0 || string.Equals(text, _addressBaseline.Trim(), StringComparison.Ordinal)
+                    ? new List<AddressSuggestion>() : await AddressSuggester.QueryAsync(text);
                 if (seq != _suggestSeq || !Url.IsFocused) return;
-                ShowAddressSuggestions(text, matches);
+                await ShowAddressSuggestionsAsync(text, matches);
             }
             catch { }
         });
@@ -1838,7 +1897,7 @@ public partial class BrowserPage : ContentPage
     void EnsureSuggestionRows()
     {
         if (_suggestRows.Count > 0) return;
-        for (var i = 0; i < 6; i++)
+        for (var i = 0; i < 8; i++)
         {
             var row = new AddressSuggestionRow(OpenSuggestion);
             _suggestRows.Add(row);
@@ -1857,25 +1916,38 @@ public partial class BrowserPage : ContentPage
         try { Url.CursorPosition = Url.Text.Length; Url.SelectionLength = 0; } catch { }
     }
 
-    void ShowAddressSuggestions(string text, List<AddressSuggestion> matches)
+    async Task ShowAddressSuggestionsAsync(string text, List<AddressSuggestion> matches)
     {
         EnsureSuggestionRows();
-
         var tokens = AddressSuggester.Tokens(text);
-        var top = UrlInput.TryNormalizeSite(text, out var site)
-            ? new AddressSuggestion(site, "Go to " + text, site, SuggestionKind.Go)
-            : new AddressSuggestion(UrlInput.SearchUrl(text), "Search for “" + text + "”",
-                Preferences.Get("browser_search_engine", "Google"), SuggestionKind.Search);
-
-        _suggestRows[0].Bind(top, tokens);
-        var next = 1;
-        foreach (var m in matches)
+        var next = 0;
+        if (!string.IsNullOrWhiteSpace(text))
         {
-            if (next >= _suggestRows.Count) break;
-            _suggestRows[next++].Bind(m, tokens);
+            var top = UrlInput.TryNormalizeSite(text, out var site)
+                ? new AddressSuggestion(site, "Go to " + text, site, SuggestionKind.Go)
+                : new AddressSuggestion(UrlInput.SearchUrl(text), "Search for “" + text + "”",
+                    Preferences.Get("browser_search_engine", "Google"), SuggestionKind.Search);
+            _suggestRows[next++].Bind(top, tokens);
+            foreach (var match in matches)
+            {
+                if (next >= _suggestRows.Count - 4) break;
+                _suggestRows[next++].Bind(match, tokens);
+            }
         }
+        string? clip = null;
+        try { clip = await Clipboard.Default.GetTextAsync(); } catch { }
+        if (!Url.IsFocused) return;
+        if (!string.IsNullOrWhiteSpace(clip) && next < _suggestRows.Count)
+            _suggestRows[next++].Bind(new AddressSuggestion("action:paste", "Paste from clipboard", "Use copied text or link", SuggestionKind.Paste), Array.Empty<string>());
+        var current = Plat?.Url;
+        if (!string.IsNullOrWhiteSpace(current) && Uri.TryCreate(current, UriKind.Absolute, out var uri) && (uri.Scheme == "http" || uri.Scheme == "https"))
+        {
+            if (next < _suggestRows.Count) _suggestRows[next++].Bind(new AddressSuggestion("action:copy", "Copy current link", uri.Host, SuggestionKind.CopyLink), Array.Empty<string>());
+            if (next < _suggestRows.Count) _suggestRows[next++].Bind(new AddressSuggestion("action:share", "Share current link", uri.Host, SuggestionKind.ShareLink), Array.Empty<string>());
+        }
+        var visibleCount = next;
         for (; next < _suggestRows.Count; next++) _suggestRows[next].IsVisible = false;
-        AddressSuggestions.IsVisible = true;
+        AddressSuggestions.IsVisible = visibleCount > 0;
     }
 
     void OpenSuggestion(string target)
@@ -1908,48 +1980,94 @@ public partial class BrowserPage : ContentPage
 
     async void OnCustomizeStartScreen(object? sender, EventArgs e)
     {
-        var choice = await PremiumDialog.ChooseAsync(this, "Customize start screen",
-            "Change the look of your start screen or manage its shortcuts.",
-            new[] { "Choose wallpaper", "Manage quick access", "Layout & appearance settings", "Cancel" }, 3);
-        if (choice == 0) await BrowserBackground.ChooseAsync(this);
-        else if (choice == 1)
+        var page = new ContentPage { BackgroundColor = Colors.Transparent };
+        var close = new IconButton("close", 20, 42);
+        close.Clicked += async (_, _) => await page.Navigation.PopModalAsync(false);
+        var heading = new Label { Text = "Customize start page", FontSize = 20, FontAttributes = FontAttributes.Bold, TextColor = SurfPlayDesign.Text };
+        var hint = new Label { Text = "Choose what appears and how your shortcuts look.", FontSize = 12, TextColor = SurfPlayDesign.Muted };
+        var head = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, ColumnSpacing = 8 };
+        head.Add(new VerticalStackLayout { Spacing = 3, Children = { heading, hint } }, 0, 0);
+        head.Add(close, 1, 0);
+        var cards = new Grid { ColumnSpacing = 10, RowSpacing = 10, ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star) } };
+        void AddCard(string icon, string title, string subtitle, Func<Task> action, bool span = false)
         {
-            _quickEdit = !_quickEdit;
-            QuickEditBtn.Text = _quickEdit ? "Done" : "Edit";
-            BuildQuickAccess();
+            var content = new VerticalStackLayout { Spacing = 7, Padding = new Thickness(13, 12), MinimumHeightRequest = 106 };
+            content.Add(Icons.Tile(icon, 42, 21));
+            content.Add(new Label { Text = title, FontSize = 13, FontAttributes = FontAttributes.Bold, TextColor = SurfPlayDesign.Text, MaxLines = 1 });
+            content.Add(new Label { Text = subtitle, FontSize = 10, TextColor = SurfPlayDesign.Muted, MaxLines = 2 });
+            var card = new Border { StrokeThickness = 1, Stroke = Tokens.Get(SurfPlayDesign.Dark ? "BorderDark" : "BorderLight"), BackgroundColor = Tokens.Get(SurfPlayDesign.Dark ? "SurfaceDark" : "SurfaceLight"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 18 }, Content = content };
+            var tap = new TapGestureRecognizer();
+            tap.Tapped += async (_, _) => { await page.Navigation.PopModalAsync(false); await action(); };
+            card.GestureRecognizers.Add(tap);
+            var index = cards.Children.Count; var row = index / 2; var col = index % 2;
+            while (cards.RowDefinitions.Count <= row) cards.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            cards.Add(card, span ? 0 : col, row);
+            if (span) Grid.SetColumnSpan(card, 2);
         }
-        else if (choice == 2) await NavigationService.OpenSettings();
+        AddCard("image", "Wallpaper", "Choose a background image or colour", () => BrowserBackground.ChooseAsync(this));
+        AddCard("star", "Quick access", "Add, remove and reorder shortcuts", async () => { _quickEdit = true; QuickEditBtn.Text = "Done"; BuildQuickAccess(); await Task.CompletedTask; });
+        AddCard("tv", "Browser tools", Preferences.Get("start_show_browser_tools", true) ? "Visible · tap to hide" : "Hidden · tap to show", async () => { Preferences.Set("start_show_browser_tools", !Preferences.Get("start_show_browser_tools", true)); ApplyStartPagePreferences(); await Task.CompletedTask; });
+        AddCard("shield-check", "Privacy card", Preferences.Get("start_show_privacy_card", true) ? "Visible · tap to hide" : "Hidden · tap to show", async () => { Preferences.Set("start_show_privacy_card", !Preferences.Get("start_show_privacy_card", true)); ApplyStartPagePreferences(); await Task.CompletedTask; });
+        AddCard("bookmark", "Quick access section", Preferences.Get("start_show_quick_access", true) ? "Visible · tap to hide" : "Hidden · tap to show", async () => { Preferences.Set("start_show_quick_access", !Preferences.Get("start_show_quick_access", true)); ApplyStartPagePreferences(); await Task.CompletedTask; });
+        AddCard("sliders", "Shortcut layout", "Columns and spacing", ChooseQuickAccessLayoutAsync);
+        AddCard("theme", "More appearance", "Open full appearance settings", NavigationService.OpenSettings, true);
+        var body = new VerticalStackLayout { Spacing = 12, Padding = new Thickness(18, 16, 18, 24), Children = { head, cards } };
+        var scroll = new ScrollView { Content = body };
+        page.Content = new Border { Margin = new Thickness(8, 8, 8, 8), Padding = 0, StrokeThickness = 1, Stroke = Tokens.Get(SurfPlayDesign.Dark ? "BorderDark" : "BorderLight"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 26 }, BackgroundColor = Tokens.Get(SurfPlayDesign.Dark ? "SurfaceDark" : "SurfaceLight"), VerticalOptions = LayoutOptions.End, Content = scroll };
+        await Navigation.PushModalAsync(page, false);
+    }
+
+    async Task ChooseQuickAccessLayoutAsync()
+    {
+        var choice = await PremiumDialog.ChooseAsync(this, "Quick access layout",
+            "Adjust how your website shortcuts fit the start screen.",
+            new[] { "3 columns", "4 columns", "Compact spacing", "Comfortable spacing", "Cancel" }, 4);
+        if (choice == 0) Preferences.Set("start_quick_columns", 3);
+        else if (choice == 1) Preferences.Set("start_quick_columns", 4);
+        else if (choice == 2) Preferences.Set("start_quick_compact", true);
+        else if (choice == 3) Preferences.Set("start_quick_compact", false);
+        else return;
+        BuildQuickAccess();
+        AppToast.Show("Quick access layout updated.", ToastKind.Success);
     }
 
     void BuildQuickAccess()
     {
         _tilesKey = _pal.Key;
         var items = QuickAccess.Load();
+        var columns = Math.Clamp(Preferences.Get("start_quick_columns", 4), 3, 4);
+        var compact = Preferences.Get("start_quick_compact", false);
         StartLinks.Children.Clear();
         StartLinks.RowDefinitions.Clear();
+        StartLinks.ColumnDefinitions.Clear();
+        for (var c = 0; c < columns; c++) StartLinks.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+        StartLinks.ColumnSpacing = compact ? 2 : 8;
+        StartLinks.RowSpacing = compact ? 5 : 12;
         QuickEmpty.IsVisible = items.Count == 0;
         for (var i = 0; i < items.Count; i++)
         {
-            if (i % 4 == 0) StartLinks.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-            StartLinks.Add(QuickTile(items[i]), i % 4, i / 4);
+            if (i % columns == 0) StartLinks.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            StartLinks.Add(QuickTile(items[i], compact), i % columns, i / columns);
         }
         if (items.Count < QuickAccess.Max)
         {
             StartLinks.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             var add = AddShortcutTile();
             StartLinks.Add(add, 0, StartLinks.RowDefinitions.Count - 1);
-            Grid.SetColumnSpan(add, 4);
+            Grid.SetColumnSpan(add, columns);
         }
     }
 
-    View QuickTile(FeedItem item)
+    View QuickTile(FeedItem item, bool compact)
     {
+        var badgeSize = compact ? 50 : 58;
+        var iconSize = compact ? 29 : 34;
         var letter = string.IsNullOrWhiteSpace(item.Title) ? "?" : item.Title.Trim()[..1].ToUpperInvariant();
-        var glyph = new Label { Text = _quickEdit ? "✎" : letter, TextColor = Colors.White, FontSize = 23, FontAttributes = FontAttributes.Bold, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
-        var icon = new Image { WidthRequest = 34, HeightRequest = 34, Aspect = Aspect.AspectFit, IsVisible = false, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
+        var glyph = new Label { Text = _quickEdit ? "✎" : letter, TextColor = Colors.White, FontSize = compact ? 20 : 23, FontAttributes = FontAttributes.Bold, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
+        var icon = new Image { WidthRequest = iconSize, HeightRequest = iconSize, Aspect = Aspect.AspectFit, IsVisible = false, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
         var badge = new Border
         {
-            WidthRequest = 58, HeightRequest = 58, StrokeThickness = 0, HorizontalOptions = LayoutOptions.Center,
+            WidthRequest = badgeSize, HeightRequest = badgeSize, StrokeThickness = 0, HorizontalOptions = LayoutOptions.Center,
             StrokeShape = new Microsoft.Maui.Controls.Shapes.Ellipse(),
             BackgroundColor = _quickEdit ? Tokens.Get("AccentSoft") : Tokens.Get("Accent"),
             Content = new Grid { Children = { glyph, icon } }
@@ -1963,7 +2081,7 @@ public partial class BrowserPage : ContentPage
             });
         var name = new Label { Text = item.Title, FontSize = 11, HorizontalTextAlignment = TextAlignment.Center, HorizontalOptions = LayoutOptions.Fill, LineBreakMode = LineBreakMode.TailTruncation, MaxLines = 2 };
         Tint(name, Label.TextColorProperty, "#30394D", "#F3EFF8", _pal.Themed ? null : _pal.Primary);
-        var stack = new VerticalStackLayout { Spacing = 4, VerticalOptions = LayoutOptions.Start, Padding = new Thickness(0, 2), Children = { badge, name } };
+        var stack = new VerticalStackLayout { Spacing = compact ? 2 : 4, VerticalOptions = LayoutOptions.Start, Padding = new Thickness(0, 2), Children = { badge, name } };
         SemanticProperties.SetDescription(stack, item.Title);
         var tap = new TapGestureRecognizer();
         tap.Tapped += async (_, _) => { if (_quickEdit) await EditShortcut(item); else Navigate(item.Id); };
@@ -1972,17 +2090,59 @@ public partial class BrowserPage : ContentPage
         cell.Add(stack);
         if (_quickEdit)
         {
-            var remove = new IconButton("close", 12, 24, Colors.White, background: Color.FromArgb("#E5484D")) { HorizontalOptions = LayoutOptions.End, VerticalOptions = LayoutOptions.Start };
+            var controls = new VerticalStackLayout
+            {
+                Spacing = 2,
+                HorizontalOptions = LayoutOptions.End,
+                VerticalOptions = LayoutOptions.Center,
+                Margin = new Thickness(0, 0, 0, compact ? 12 : 18)
+            };
+            var list = QuickAccess.Load();
+            var index = list.FindIndex(x => x.Id == item.Id);
+            var up = new Button
+            {
+                Text = "↑", FontSize = 12, Padding = 0, WidthRequest = 25, HeightRequest = 23,
+                CornerRadius = 8, BackgroundColor = Tokens.Get("SurfaceLight"),
+                TextColor = Tokens.Get("TextLight"), IsEnabled = index > 0
+            };
+            up.Clicked += (_, _) => MoveShortcut(item.Id, -1);
+            var down = new Button
+            {
+                Text = "↓", FontSize = 12, Padding = 0, WidthRequest = 25, HeightRequest = 23,
+                CornerRadius = 8, BackgroundColor = Tokens.Get("SurfaceLight"),
+                TextColor = Tokens.Get("TextLight"), IsEnabled = index >= 0 && index < list.Count - 1
+            };
+            down.Clicked += (_, _) => MoveShortcut(item.Id, 1);
+            controls.Children.Add(up);
+            controls.Children.Add(down);
+            cell.Add(controls);
+
+            var remove = new IconButton("close", 12, 24, Colors.White, background: Color.FromArgb("#E5484D"))
+            {
+                HorizontalOptions = LayoutOptions.End,
+                VerticalOptions = LayoutOptions.Start
+            };
             remove.Clicked += (_, _) =>
             {
-                var list = QuickAccess.Load();
-                list.RemoveAll(x => x.Id == item.Id);
-                QuickAccess.Save(list);
+                var current = QuickAccess.Load();
+                current.RemoveAll(x => x.Id == item.Id);
+                QuickAccess.Save(current);
                 BuildQuickAccess();
             };
             cell.Add(remove);
         }
         return cell;
+    }
+
+    void MoveShortcut(string id, int offset)
+    {
+        var items = QuickAccess.Load();
+        var index = items.FindIndex(x => x.Id == id);
+        var target = index + offset;
+        if (index < 0 || target < 0 || target >= items.Count) return;
+        (items[index], items[target]) = (items[target], items[index]);
+        QuickAccess.Save(items);
+        BuildQuickAccess();
     }
 
     View AddShortcutTile()
@@ -2218,7 +2378,10 @@ public partial class BrowserPage : ContentPage
     public async void OnAppStopped()
     {
         try { SaveTab(); } catch { }
-        if (_inPip || _handoff || _playbackTab < 0 || _playbackTab >= _tabs.Count) return;
+        // PiP transition callbacks can arrive after the MAUI Stopped event.
+        // Query Android's actual window state to avoid handing off/pausing the PiP video.
+        if (_pipReady || _inPip || Platform.CurrentActivity?.IsInPictureInPictureMode == true ||
+            _handoff || _playbackTab < 0 || _playbackTab >= _tabs.Count) return;
         var tab = _tabs[_playbackTab];
         if (!tab.IsPlaying) return;
 
@@ -2997,13 +3160,16 @@ sealed class PopupGate : WebViewClient
     {
         var host = target.Host;
         if (!_blocking) return true;
+        if (Sniffer.HostIn(host, Sniffer.AdDomains) || Sniffer.HostHasWord(host)) return false;
+        // User-initiated target=_blank links can be attachment endpoints without file extensions.
+        // Route them through the opener so its DownloadListener can process Content-Disposition.
+        if (_gesture) return true;
         if (!_tappedLink)
         {
             var popupDecision = AdBlock.EvaluatePopup("https://" + _pageHost + "/", target.AbsoluteUri);
             if (popupDecision == true) return false;
             if (popupDecision == false) return true;
         }
-        if (Sniffer.HostIn(host, Sniffer.AdDomains) || Sniffer.HostHasWord(host)) return false;
         if (_tappedLink) return true;
         if (AdBlock.IsFileHost(host) || AdBlock.LooksLikeDownload(target.AbsolutePath)) return true;
         if (AdBlock.IsBlocked(host)) return false;
@@ -3029,11 +3195,54 @@ class DlListener : Java.Lang.Object, IDownloadListener
 
     public void OnDownloadStart(string? url, string? userAgent, string? contentDisposition, string? mimetype, long contentLength)
     {
-        try { HandleDownload(url, userAgent, contentDisposition, mimetype); }
-        catch (Exception) { AppToast.Show("Could not start this download.", ToastKind.Error); }
+        if (string.IsNullOrWhiteSpace(url)) return;
+        MainThread.BeginInvokeOnMainThread(async () =>
+        {
+            try
+            {
+                if (!await ConfirmDownloadAsync(url, contentDisposition, mimetype, contentLength)) return;
+                await HandleDownloadAsync(url, userAgent, contentDisposition, mimetype);
+            }
+            catch (Exception ex)
+            {
+                AppToast.Show("Could not start this download: " + ex.Message, ToastKind.Error);
+            }
+        });
     }
 
-    void HandleDownload(string? url, string? userAgent, string? contentDisposition, string? mimetype)
+    async Task<bool> ConfirmDownloadAsync(string url, string? contentDisposition, string? mimetype, long contentLength)
+    {
+        var mime = (mimetype ?? "").Split(';')[0].Trim().ToLowerInvariant();
+        var isBlob = url.StartsWith("blob:", StringComparison.OrdinalIgnoreCase);
+        var isData = url.StartsWith("data:", StringComparison.OrdinalIgnoreCase);
+        string guessed;
+        try { guessed = isBlob || isData ? "" : (URLUtil.GuessFileName(url, contentDisposition, mime) ?? ""); }
+        catch { guessed = ""; }
+        var fileName = NameFrom(contentDisposition, guessed, mime);
+        var size = contentLength > 0 ? FormatSize(contentLength) : "Size will be determined by the server";
+        var type = string.IsNullOrWhiteSpace(mime) ? "Unknown file type" : mime;
+        var hostText = Uri.TryCreate(url, UriKind.Absolute, out var target) && !string.IsNullOrEmpty(target.Host)
+            ? target.Host : "This webpage";
+        var host = (Page?)App.Host ?? App.BrowserPage;
+        if (host == null)
+        {
+            AppToast.Show("Open the browser before starting a download.", ToastKind.Warning);
+            return false;
+        }
+        return await PremiumDialog.ConfirmAsync(host, "Download this file?",
+            $"{fileName}\n{type} · {size}\nFrom: {hostText}", "Download", "Cancel");
+    }
+
+    static string FormatSize(long bytes)
+    {
+        string[] units = { "B", "KB", "MB", "GB" };
+        double size = bytes;
+        var unit = 0;
+        while (size >= 1024 && unit < units.Length - 1) { size /= 1024; unit++; }
+        return size.ToString(size >= 10 || unit == 0 ? "0" : "0.0", System.Globalization.CultureInfo.InvariantCulture) + " " + units[unit];
+    }
+
+    async Task HandleDownloadAsync(string? url, string? userAgent, string? contentDisposition, string? mimetype)
     {
         if (string.IsNullOrWhiteSpace(url)) return;
         var mime = (mimetype ?? "").Split(';')[0].Trim().ToLowerInvariant();
@@ -3056,6 +3265,7 @@ class DlListener : Java.Lang.Object, IDownloadListener
             var view = _view();
             if (view == null) return;
             BlobBridge.Request(view, url, fileName, mime);
+            AppToast.Banner("Download started", fileName, ToastKind.Success, () => _ = NavigationService.OpenDownloads());
             return;
         }
         if (isData) { SaveDataUrl(url, fileName); return; }
@@ -3080,7 +3290,9 @@ class DlListener : Java.Lang.Object, IDownloadListener
         i.PutExtra("headers", System.Text.Json.JsonSerializer.Serialize(headers));
         i.PutExtra("t", System.IO.Path.GetFileNameWithoutExtension(fileName));
         i.PutExtra("fn", fileName);
-        _ = DownloadService.LaunchAsync(i);
+        var started = await DownloadService.LaunchAsync(i, fileName);
+        if (!started) AppToast.Show("Download was not started. Check the download permission and try again.", ToastKind.Warning);
+        else AppToast.Banner("Download started", fileName, ToastKind.Success, () => _ = NavigationService.OpenDownloads());
     }
 
     static string? RefererFor(Uri target, string page)
@@ -3135,6 +3347,7 @@ class DlListener : Java.Lang.Object, IDownloadListener
         var path = System.IO.Path.Combine(DownloadService.BlobCacheDir, Guid.NewGuid().ToString("N") + ".part");
         File.WriteAllBytes(path, data);
         BlobBridge.Hand(path, fileName, mime);
+        AppToast.Banner("Download started", fileName, ToastKind.Success, () => _ = NavigationService.OpenDownloads());
     }
 }
 

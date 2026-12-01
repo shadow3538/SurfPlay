@@ -689,7 +689,7 @@ public class YtPlayerPage : ContentPage
             var activity = Platform.CurrentActivity;
             if (activity == null || !activity.PackageManager!.HasSystemFeature(PackageManager.FeaturePictureInPicture)) return false;
             page._s.Native?.HideController();
-            var parameters = page.BuildPipParams(false);
+            var parameters = page.BuildPipParams(true);
             activity.SetPictureInPictureParams(parameters);
             return activity.EnterPictureInPictureMode(parameters);
         }
@@ -701,6 +701,13 @@ public class YtPlayerPage : ContentPage
         var page = _activePage;
         if (page == null) return;
         page._pipActive = inPip;
+        if (inPip)
+        {
+            // The app lifecycle may have disabled video tracks during the PiP transition.
+            PlaybackService.AppVisible = true;
+            PlaybackService.SetVideo(true);
+            page._s.Native?.Player?.Play();
+        }
         page._topBar.IsVisible = !inPip && !page._fullscreenActive;
         page._bottomBar.IsVisible = !inPip && !page._fullscreenActive;
         page._exitFs.IsVisible = !inPip && page._fullscreenActive;

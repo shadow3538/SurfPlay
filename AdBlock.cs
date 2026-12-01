@@ -238,7 +238,7 @@ public static class AdBlock
           }
         } catch (e) {}
       }
-      setInterval(tick, 200);
+      setInterval(tick, 1000);
     })();
     """;
 

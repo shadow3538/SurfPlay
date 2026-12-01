@@ -11,7 +11,6 @@ public static class NavigationService
         {
             var s = Shell;
             if (s == null) return null;
-            if (App.Home != null && App.Tabs?.Navigation.ModalStack.Contains(App.Home) == true) return Destination.Home;
             var p = s.CurrentPage;
             if (p == s.BrowserPage) return Destination.Browser;
             return null;
@@ -41,23 +40,10 @@ public static class NavigationService
 
     public static async Task Go(Destination destination)
     {
-        if (destination == Destination.Home) { await OpenMediaHub(); return; }
         var shell = Shell;
         if (shell == null) return;
         await CloseModals();
         shell.Show(Destination.Browser);
-    }
-
-    public static async Task OpenMediaHub()
-    {
-        var shell = Shell;
-        var nav = App.Tabs?.Navigation;
-        if (nav == null || shell == null) return;
-        var home = App.Home ?? shell.HomePage;
-        App.Home = home;
-        if (nav.ModalStack.Contains(home)) return;
-        await CloseModals();
-        await nav.PushModalAsync(home, false);
     }
 
     public static void PrewarmNavigation() => PageWarmupManager.StartAfterFirstFrame();

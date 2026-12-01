@@ -48,7 +48,21 @@ public partial class App : Application
     protected override Window CreateWindow(IActivationState? activationState)
     {
         var w = new Window(new SplashPage());
-        w.Stopped += (_, _) => { PlaybackState.AppStopped(); PlaybackService.AppVisible = false; PlaybackService.SetVideo(false); BrowserPage?.OnAppStopped(); };
+        w.Stopped += (_, _) =>
+        {
+            // Android can report the MAUI window as stopped while it is entering PiP.
+            // Keep video tracks and the active browser/player session alive in that case.
+            if (Platform.CurrentActivity?.IsInPictureInPictureMode == true ||
+                BrowserPage?.IsPipSessionReady == true)
+            {
+                PlaybackService.AppVisible = true;
+                return;
+            }
+            PlaybackState.AppStopped();
+            PlaybackService.AppVisible = false;
+            PlaybackService.SetVideo(false);
+            BrowserPage?.OnAppStopped();
+        };
         w.Resumed += async (_, _) => { PlaybackState.AppResumed(); PlaybackService.AppVisible = true; PlaybackService.SetVideo(true); BrowserPage?.OnAppResumed(); PlayerSurface.ReattachAll(); _ = Task.Run(Yt.Warm); _ = UpdateChecker.CheckAsync(false); await CheckClip(); };
         _ = StartAsync(w);
         return w;
@@ -158,10 +172,10 @@ public partial class App : Application
         var m = Regex.Match(text, @"https?://\S+");
         if (!m.Success || Tabs == null || BrowserPage == null) return;
         var url = m.Value;
-        if ((url.Contains("list=PL") || url.Contains("/playlist")) && PlaylistId.TryParse(url) != null)
+        if ((url.Contains("list=PL", StringComparison.OrdinalIgnoreCase) || url.Contains("/playlist", StringComparison.OrdinalIgnoreCase)) && PlaylistId.TryParse(url) != null)
         {
-            await NavigationService.OpenMediaHub();
-            if (Home != null) await Home.ShowPlaylist(url);
+            await NavigationService.Go(Destination.Browser);
+            OpenInBrowser(url);
             return;
         }
         var vid = VideoId.TryParse(url);

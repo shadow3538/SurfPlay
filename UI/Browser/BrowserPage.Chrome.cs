@@ -7,9 +7,9 @@ public partial class BrowserPage
         try
         {
             Overlay(NavDownloadBtn, "download", 24, "TextLight", "TextDark");
-            Overlay(NavSearchBtn, "search", 25, "TextLight", "TextDark");
+            Overlay(NavSearchBtn, "bookmark", 23, "TextLight", "TextDark");
             Overlay(NavMenuBtn, "more-h", 26, "TextDark", "TextDark");
-            Overlay(NavQuickSettingsBtn, "sliders", 23, "TextLight", "TextDark");
+            Overlay(NavQuickSettingsBtn, "search", 23, "TextLight", "TextDark");
             Fit.Attach(SuggestScroll, AddressSuggestionRows, 340);
             Fit.Attach(MenuScroll, MenuList, 470);
             PrivacyIconHost.Content = Icons.Create("shield-check", 26, null, "Accent", "Accent");
