@@ -45,6 +45,7 @@ public partial class BrowserPage : ContentPage
         public bool LastAd;
         public string? AdSwitchedFor;
         public bool IsIncognito;
+        public string? GroupId;
         public bool DesktopMode;
         public bool Isolated;
         public bool IsLooping;
@@ -69,6 +70,7 @@ public partial class BrowserPage : ContentPage
         public string Title { get; set; } = "New tab";
         public bool DesktopMode { get; set; }
         public int ScrollY { get; set; }
+        public string? GroupId { get; set; }
     }
     sealed class SessionClosedTab
     {
@@ -88,11 +90,13 @@ public partial class BrowserPage : ContentPage
     readonly List<(string Url, bool Incognito)> _closedTabs = new();
     int _tab;
     int _playbackTab;
+    internal bool IsCurrentTabIncognito => _tabs.Count > _tab && _tabs[_tab].IsIncognito;
     Microsoft.Maui.Controls.WebView Web => _tabs[_tab].View;
 
     public BrowserPage()
     {
         InitializeComponent();
+        Connectivity.Current.ConnectivityChanged += OnConnectivityRestored;
         BuildPremiumChrome();
         SurfPlayDesign.ApplyPage(this);
         Loaded += async (_, _) =>
@@ -103,12 +107,14 @@ public partial class BrowserPage : ContentPage
         };
         BuildQuickAccess();
         ApplyStartPagePreferences();
-
+        DownloadRepository.LoadOnce();
+        BuildHomeFeed();
+        Store.Changed += name => { if (name == "bhist") MainThread.BeginInvokeOnMainThread(BuildHomeFeed); };
+        DownloadRepository.Changed += () => MainThread.BeginInvokeOnMainThread(BuildHomeFeed);
         IncognitoProfile.WipeIfDirty();
         RestoreSessionIntoMemory();
         Start.SizeChanged += (_, _) => FitQuickGrid();
         ApplyGradient();
-        Start.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(VisualElement.IsVisible) && Start.IsVisible) RefreshArticles(); };
         Application.Current!.RequestedThemeChanged += (_, _) => { ApplyGradient(); ApplyIncognitoAppearance(); };
         _found.CollectionChanged += (_, _) => UpdateDownloadButton();
         NetworkManager.WifiStateChanged += _ => ApplyDataPolicyToAllTabs();
@@ -132,8 +138,7 @@ public partial class BrowserPage : ContentPage
 
             if (tab.IsIncognito) tab.Isolated = IncognitoProfile.TryApply(wv);
             tab.DefaultUserAgent ??= wv.Settings.UserAgentString;
-            wv.Settings.UserAgentString = tab.DesktopMode
-                ? DesktopUserAgent(tab.DefaultUserAgent) : tab.DefaultUserAgent;
+            ApplyDesktopMode(tab, wv);
             wv.Settings.JavaScriptEnabled = true;
             wv.Settings.MediaPlaybackRequiresUserGesture = false;
             wv.Settings.CacheMode = tab.IsIncognito ? CacheModes.NoCache : CacheModes.Default;
@@ -148,7 +153,7 @@ public partial class BrowserPage : ContentPage
             {
                 Found = u => MainThread.BeginInvokeOnMainThread(() =>
                 {
-                    if (_tabs[_tab] == tab && _found.Count < 40) { var key = MediaKey(u); if (!_found.Any(x => MediaKey(x) == key)) _found.Add(FacebookMedia.Normalize(u)); }
+                    if (_tabs[_tab] == tab && _found.Count < 40) { var key = MediaKey(u); if (!_found.Any(x => MediaKey(x) == key)) { var n = FacebookMedia.Normalize(u); _found.Add(n); TryAutoOffer(tab, n); } }
                 })
             };
             if (_tabs[_tab] == tab) _sn = tab.Sniffer;
@@ -180,8 +185,20 @@ public partial class BrowserPage : ContentPage
                         wv.EvaluateJavascript("(function(){var v=document.querySelector('video');if(v){var p=v.play();if(p&&p.catch)p.catch(function(){});}})()", null));
                 }
             });
+            // Media seen on the previous page must not be offered on the next one. Link clicks and
+            // single-page sites do not go through Navigate(), so the list is also cleared here.
+            var mediaPage = "";
             tab.Sniffer.Navigated = u =>
             {
+                if (Uri.TryCreate(u, UriKind.Absolute, out var now) && now.Host.Length > 0)
+                {
+                    var key = now.Host + now.AbsolutePath; // query/#fragment changes keep the list
+                    if (key != mediaPage)
+                    {
+                        mediaPage = key;
+                        if (_tabs.Count > _tab && _tabs[_tab] == tab) _found.Clear();
+                    }
+                }
                 if (tab.PickToken != null) StopElementPicker(tab);
                 if (_tabs[_tab] == tab) { if (!string.IsNullOrEmpty(u) && u != "about:blank" && !Url.IsFocused) Url.Text = u; UpdateSecurityIndicator(u); UpdateBrowserNavigationUi(); CheckYt(u); }
             };
@@ -210,12 +227,12 @@ public partial class BrowserPage : ContentPage
             }), request => _ = SitePermissionManager.HandleRequestAsync(
                 this, request, tab.Sniffer?.Page ?? tab.Url, tab.IsIncognito)));
             PullToRefresh.Attach(wv, () => PullAllowed(tab), OnPull, OnPullEnd);
-            wv.SetDownloadListener(new DlListener(() => wv, () => tab.Sniffer?.Page ?? tab.Url));
+            wv.SetDownloadListener(new DlListener(() => wv, () => tab.Sniffer?.Page ?? tab.Url, () => tab.IsIncognito));
 
             try { wv.AddJavascriptInterface(new BlobBridge(), BlobBridge.Name); } catch { }
-            try { wv.AddJavascriptInterface(new SniffBridge(u => MainThread.BeginInvokeOnMainThread(() => tab.Sniffer?.Found?.Invoke(u)), tab.SniffToken), SniffBridge.Name); } catch { }
+            try { wv.AddJavascriptInterface(new SniffBridge(u => MainThread.BeginInvokeOnMainThread(() => tab.Sniffer?.Found?.Invoke(u)), tab.SniffToken, () => tab.Sniffer?.Page ?? tab.Url), SniffBridge.Name); } catch { }
             try { wv.AddJavascriptInterface(new PickBridge((nonce, sel) => MainThread.BeginInvokeOnMainThread(() => OnElementPicked(tab, nonce, sel)),
-                () => MainThread.BeginInvokeOnMainThread(() => StopElementPicker(tab)), () => tab.PickToken), PickBridge.Name); } catch { }
+                () => MainThread.BeginInvokeOnMainThread(() => StopElementPicker(tab)), () => tab.PickToken, () => tab.Sniffer?.Page ?? tab.Url), PickBridge.Name); } catch { }
 
             if (_tabs[_tab] == tab && !tab.HasLoaded && !string.IsNullOrWhiteSpace(tab.Url))
             {
@@ -236,7 +253,7 @@ public partial class BrowserPage : ContentPage
     void UpdateDownloadButton()
     {
         var currentVideo = _tabs.Count > _tab && _tabs[_tab].VideoId != null;
-        var candidates = _found.Any(IsDirectVideoUrl);
+        var candidates = _found.Any(u => IsDirectVideoUrl(u) || Dash.IsMpd(u));
         var facebook = FacebookMedia.IsFacebook(Plat?.Url);
         DlBtn.IsVisible = (currentVideo || candidates || facebook) && PageOpen && !Url.IsFocused;
         UpdateBarIcons();
@@ -244,16 +261,10 @@ public partial class BrowserPage : ContentPage
         ApplyIncognitoAppearance();
     }
 
-    Color? CustomBackground() =>
-        Preferences.Get(BrowserBackground.ModeKey, 0) == 1 && Color.TryParse(Preferences.Get(BrowserBackground.ColorKey, ""), out var c) ? c : null;
+    // Lean theming: one solid background per theme (no pictures, no custom colours).
+    Color? CustomBackground() => null;
 
-    Color StartChromeColor()
-    {
-        var dark = ThemePalette.IsDark;
-        if (Preferences.Get(BrowserBackground.ModeKey, 0) == 3)
-            return Color.FromArgb(dark ? "#A0101B2D" : "#BFEAF0F8");
-        return CustomBackground() ?? Color.FromArgb(dark ? "#101A29" : "#F4F8FE");
-    }
+    Color StartChromeColor() => Color.FromArgb(ThemePalette.IsDark ? "#121212" : "#F5F7FC");
 
     sealed class HomePalette
     {
@@ -266,23 +277,7 @@ public partial class BrowserPage : ContentPage
 
     static readonly Color DarkText = Color.FromArgb("#1B1C28");
     HomePalette _pal = new();
-    string _bgSig = "", _tilesKey = "", _picturePathShown = "";
-
-    HomePalette BuildPalette(Color? solid, bool picture, string picturePath)
-    {
-        if (solid == null && !picture) return new HomePalette();
-        var lum = picture ? BrowserBackground.PictureLuminance(picturePath) : BrowserBackground.RelativeLuminance(solid!);
-
-        var lightText = picture ? lum < 0.20 : BrowserBackground.UsesLightText(new BrowserBackground.Backdrop(lum, false));
-        var p = new HomePalette { Themed = false, UseGlass = picture };
-        p.Primary = lightText ? Colors.White : DarkText;
-        p.Secondary = p.Primary.WithAlpha(0.82f);
-        p.Accent = lightText ? Color.FromArgb("#C5D2FF") : Color.FromArgb("#3347B8");
-
-        p.Glass = lightText ? Color.FromArgb("#99101420") : Color.FromArgb("#9EFFFFFF");
-        p.Card = picture ? p.Glass : (lightText ? Color.FromArgb("#29FFFFFF") : Color.FromArgb("#9EFFFFFF"));
-        return p;
-    }
+    string _bgSig = "", _tilesKey = "";
 
     static void Tint(BindableObject o, BindableProperty prop, string light, string dark, Color? forced)
     {
@@ -290,41 +285,19 @@ public partial class BrowserPage : ContentPage
         else { o.RemoveBinding(prop); o.SetValue(prop, forced); }
     }
 
-    void ApplyStartPalette()
-    {
-        var p = _pal;
-        Color? primary = p.Themed ? null : p.Primary, secondary = p.Themed ? null : p.Secondary, accent = p.Themed ? null : p.Accent;
-        Tint(StartBrand, Label.TextColorProperty, "#6576C8", "#AAB5FF", accent);
-        Tint(StartTitle, Label.TextColorProperty, "#20283A", "#F4F2FA", primary);
-        Tint(StartSub, Label.TextColorProperty, "#727E95", "#AAA7BA", secondary);
-        Tint(QuickTitle, Label.TextColorProperty, "#293247", "#F0EFF8", primary);
-        Tint(QuickEditBtn, Button.TextColorProperty, "#596FE0", "#B2B9FF", accent);
-        Tint(QuickEmpty, Label.TextColorProperty, "#7A8499", "#A4A3B5", secondary);
-        Tint(PrivacyTitle, Label.TextColorProperty, "#35436F", "#D9DCFF", primary);
-        Tint(PrivacyText, Label.TextColorProperty, "#687697", "#A8ABC4", secondary);
-        Tint(PrivacyCard, VisualElement.BackgroundColorProperty, "#EAF0FF", "#25263B", p.Themed ? null : p.Card);
-
-        var themeGlass = Color.FromArgb(ThemePalette.IsDark ? "#A6141C2E" : "#B8FFFFFF");
-        var glass = p.UseGlass ? p.Glass : (p.Themed ? themeGlass : p.Card);
-        HeadGlass.BackgroundColor = QuickGlass.BackgroundColor = ArticlesCard.BackgroundColor = glass;
-        HeadGlass.Padding = new Thickness(16, 12);
-        QuickGlass.Padding = new Thickness(14, 12);
-        Tint(ArticlesTitle, Label.TextColorProperty, "#4B5870", "#B4BED3", secondary);
-        if (_articles.Count > 0) RenderArticles();
-        FitQuickGrid();
-    }
+    void ApplyStartPalette() => FitQuickGrid();
 
     void ApplyTopBarContrast(Color? bar)
     {
-        Color? fg = bar == null ? null : (BrowserBackground.RelativeLuminance(bar) < 0.205 ? Colors.White : DarkText);
+        Color? fg = bar == null ? null : (ColorMath.RelativeLuminance(bar) < 0.205 ? Colors.White : DarkText);
         Tint(TabBtn, Button.TextColorProperty, "#30394D", "#F3EFF8", fg);
         Tint(MenuBtn, Button.TextColorProperty, "#30394D", "#F3EFF8", fg);
     }
 
     void FitQuickGrid()
     {
-        var avail = Start.Width - 40 - 28;
-        if (avail > 0) StartLinks.WidthRequest = Math.Min(avail, 4 * 72 + 3 * 4);
+        var avail = Start.Width - 36 - 22;   // page padding + card padding/border
+        if (avail > 0) StartLinks.WidthRequest = avail;
     }
 
     public void ApplyStartPagePreferences()
@@ -332,210 +305,36 @@ public partial class BrowserPage : ContentPage
         var privateStart = _tabs.Count > _tab && _tabs[_tab].IsIncognito;
         var showQuickAccess = Preferences.Get("start_show_quick_access", true);
         QuickGlass.IsVisible = !privateStart;
+        RecentGlass.IsVisible = !privateStart;
+        if (privateStart) ActiveDownloadGlass.IsVisible = false;
         QuickTitle.IsVisible = !privateStart && showQuickAccess;
         QuickEditBtn.IsVisible = !privateStart && showQuickAccess;
         StartLinks.IsVisible = !privateStart && showQuickAccess;
         QuickEmpty.IsVisible = !privateStart && showQuickAccess && QuickAccess.Load().Count == 0;
         StartCustomizeBtn.IsVisible = !privateStart;
-        BrowserChipsCard.IsVisible = !privateStart && Preferences.Get("start_show_browser_tools", true);
-        PrivacyCard.IsVisible = !privateStart && Preferences.Get("start_show_privacy_card", true);
+        DiscoverBox.IsVisible = !privateStart;
     }
 
     public void ApplyGradient(bool force = false)
     {
         if (!MainThread.IsMainThread) { MainThread.BeginInvokeOnMainThread(() => ApplyGradient(force)); return; }
         var dark = ThemePalette.IsDark;
-        var mode = Preferences.Get(BrowserBackground.ModeKey, 0);
-        var custom = CustomBackground();
-        var picturePath = BrowserBackground.ImagePath;
-        var picture = mode == 2 && File.Exists(picturePath);
-        var builtIn = mode == 3;
-        var wallpaperBase = Preferences.Get(BrowserBackground.WallpaperKey, "wallpaper_aurora");
-        if (!BrowserBackground.BuiltInWallpapers.Any(x => x.Asset == wallpaperBase)) wallpaperBase = "wallpaper_aurora";
-        var wallpaper = wallpaperBase + (dark ? "_dark" : "_light");
-        var stamp = picture ? new FileInfo(picturePath).LastWriteTimeUtc.Ticks : 0;
-        var sig = $"{mode}|{Preferences.Get(BrowserBackground.ColorKey, "")}|{picturePath}|{stamp}|{wallpaper}|{dark}";
+        var sig = dark.ToString();
         if (!force && sig == _bgSig) return;
         _bgSig = sig;
 
-        Brush b = new LinearGradientBrush(new GradientStopCollection
-        {
-            new GradientStop(Color.FromArgb(dark ? "#1B1736" : "#E3ECFF"), 0f),
-            new GradientStop(Color.FromArgb(dark ? "#2A2050" : "#F3E8FF"), 1f)
-        }, new Point(0, 0), new Point(1, 1));
-        if (custom != null) b = new SolidColorBrush(custom);
+        var bg = new SolidColorBrush(StartChromeColor());
+        TopBar.Background = bg;
+        Start.Background = bg;
 
-        var wall = !picture && !builtIn && custom == null;
-        TopBar.Background = new SolidColorBrush(StartChromeColor());
-        Start.Background = b;
-
-        _pal = BuildPalette(custom, picture, picturePath);
-        StartBgImage.IsVisible = picture || wall || builtIn;
-        StartScrim.IsVisible = picture || builtIn;
-        if (picture)
-        {
-            if (force || _picturePathShown != picturePath + stamp)
-            {
-                _picturePathShown = picturePath + stamp;
-                StartBgImage.Source = ImageSource.FromStream(() => File.OpenRead(picturePath));
-            }
-            StartScrim.Color = Color.FromArgb(_pal.Primary == Colors.White ? "#22000000" : "#0D000000");
-        }
-        else if (builtIn)
-        {
-            if (force || _picturePathShown != wallpaper)
-            {
-                _picturePathShown = wallpaper;
-                StartBgImage.Source = wallpaper;
-            }
-            StartScrim.Color = Color.FromArgb(dark ? "#12000000" : "#10FFFFFF");
-        }
-        else if (wall)
-        {
-            var defaultWallpaper = dark ? "start_wallpaper_dark" : "start_wallpaper_light";
-            if (force || _picturePathShown != defaultWallpaper) { _picturePathShown = defaultWallpaper; StartBgImage.Source = defaultWallpaper; }
-        }
-        else { StartBgImage.Source = null; _picturePathShown = ""; }
-
+        _pal = new HomePalette();
+        RefreshHomeStats();
         ApplyStartPalette();
-        if (_tilesKey != _pal.Key) BuildQuickAccess();
+        var themeFlipped = _tilesDark != dark;
+        if (_tilesKey != _pal.Key || themeFlipped) BuildQuickAccess();
+        if (themeFlipped) BuildHomeFeed();
         if (_tabs.Count > _tab) ApplyIncognitoAppearance();
-        else ApplyTopBarContrast(custom);
-    }
-
-    List<Article> _articles = new();
-    DateTime _articlesAt = DateTime.MinValue;
-    bool _articlesBusy;
-    string _articleFilter = "";
-
-    async void RefreshArticles(bool force = false)
-    {
-        if (!ArticleFeed.Enabled) { ArticlesCard.IsVisible = false; return; }
-        if (_articlesBusy) return;
-        if (!force && _articles.Count > 0 && DateTime.UtcNow - _articlesAt < TimeSpan.FromMinutes(15)) { ArticlesCard.IsVisible = !_inc; return; }
-        _articlesBusy = true;
-        try
-        {
-            if (_articles.Count == 0)
-            {
-                var saved = ArticleFeed.Cached(out _);
-                if (saved.Count > 0) { _articles = saved; RenderArticles(); }
-            }
-            var items = await ArticleFeed.LoadAsync(force);
-            if (items.Count > 0) { _articles = items; _articlesAt = DateTime.UtcNow; RenderArticles(); }
-            else if (_articles.Count == 0) ArticlesCard.IsVisible = false;
-        }
-        catch { }
-        finally { _articlesBusy = false; }
-    }
-
-    public void ReloadArticles()
-    {
-        _articles = new List<Article>();
-        _articlesAt = DateTime.MinValue;
-        _articleFilter = "";
-        ArticleRows.Children.Clear();
-        ArticlesCard.IsVisible = false;
-        if (Start.IsVisible) RefreshArticles(true);
-    }
-
-    void OnHideArticles(object? sender, EventArgs e)
-    {
-        ArticleFeed.Enabled = false;
-        ArticlesCard.IsVisible = false;
-        AppToast.Show("Top stories hidden. Turn them back on in Settings → Browser.", ToastKind.Info);
-    }
-
-    void RenderArticles()
-    {
-        ArticleRows.Children.Clear();
-        ArticleChips.Children.Clear();
-        var dark = ThemePalette.IsDark;
-        var p = _pal;
-        var primary = p.Themed ? Color.FromArgb(dark ? "#F2F5FF" : "#141A2A") : p.Primary;
-        var secondary = p.Themed ? Color.FromArgb(dark ? "#B4BED3" : "#4B5870") : p.Secondary;
-        var accent = p.Themed ? Color.FromArgb(dark ? "#8FB4FF" : "#1B5BD8") : p.Accent;
-
-        var categories = _articles.Select(a => a.Category).Distinct().ToList();
-        if (_articleFilter.Length > 0 && !categories.Contains(_articleFilter)) _articleFilter = "";
-        if (categories.Count > 1)
-        {
-            ArticleChips.Children.Add(Chip("All", "", primary, accent));
-            foreach (var c in categories) ArticleChips.Children.Add(Chip(c, c, primary, accent));
-        }
-        ArticleChipsScroll.IsVisible = categories.Count > 1;
-
-        var shown = _articles.Where(a => _articleFilter.Length == 0 || a.Category == _articleFilter).Take(9).ToList();
-        for (var i = 0; i < shown.Count; i++)
-            ArticleRows.Children.Add(i == 0 ? ArticleHero(shown[i], primary, secondary) : ArticleRow(shown[i], primary, secondary));
-        ArticlesTitle.Text = "TOP STORIES";
-        ArticlesCard.IsVisible = shown.Count > 0 && ArticleFeed.Enabled && !_inc;
-    }
-
-    View Chip(string text, string value, Color primary, Color accent)
-    {
-        var on = _articleFilter == value;
-        var chip = new Border
-        {
-            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 16 }, Stroke = Colors.Transparent,
-            Padding = new Thickness(13, 7), BackgroundColor = on ? accent : Color.FromArgb("#2A808080"),
-            Content = new Label { Text = text, FontSize = 12, FontAttributes = FontAttributes.Bold, TextColor = on ? Tokens.On(accent) : primary }
-        };
-        var tap = new TapGestureRecognizer();
-        tap.Tapped += (_, _) => { _articleFilter = value; RenderArticles(); };
-        chip.GestureRecognizers.Add(tap);
-        SemanticProperties.SetDescription(chip, text);
-        return chip;
-    }
-
-    static string Meta(Article a) =>
-        a.Source + (a.Category == ArticleFeed.MySources ? "" : "  •  " + a.Category) + (a.Published == null ? "" : "  •  " + ArticleFeed.Ago(a.Published));
-
-    View ArticleHero(Article a, Color primary, Color secondary)
-    {
-        var box = new VerticalStackLayout { Spacing = 8 };
-        if (a.Image != null)
-            box.Children.Add(new Border
-            {
-                StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 16 }, Stroke = Colors.Transparent,
-                HeightRequest = 168, BackgroundColor = Color.FromArgb("#22808080"),
-                Content = new Image { Source = ImageSource.FromUri(new Uri(a.Image)), Aspect = Aspect.AspectFill }
-            });
-        box.Children.Add(new Label { Text = a.Title, FontSize = 18, FontAttributes = FontAttributes.Bold, TextColor = primary, MaxLines = 3, LineBreakMode = LineBreakMode.TailTruncation });
-        box.Children.Add(new Label { Text = Meta(a), FontSize = 11, TextColor = secondary });
-        return WithTap(box, a);
-    }
-
-    View ArticleRow(Article a, Color primary, Color secondary)
-    {
-        var text = new VerticalStackLayout
-        {
-            Spacing = 4, VerticalOptions = LayoutOptions.Center,
-            Children =
-            {
-                new Label { Text = a.Title, FontSize = 15, FontAttributes = FontAttributes.Bold, TextColor = primary, MaxLines = 3, LineBreakMode = LineBreakMode.TailTruncation },
-                new Label { Text = Meta(a), FontSize = 11, TextColor = secondary }
-            }
-        };
-        var row = new Grid { ColumnSpacing = 12, ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(new GridLength(a.Image == null ? 0 : 96)) } };
-        row.Add(text, 0, 0);
-        if (a.Image != null)
-            row.Add(new Border
-            {
-                StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 14 }, Stroke = Colors.Transparent,
-                WidthRequest = 96, HeightRequest = 68, BackgroundColor = Color.FromArgb("#22808080"),
-                Content = new Image { Source = ImageSource.FromUri(new Uri(a.Image)), Aspect = Aspect.AspectFill }
-            }, 1, 0);
-        return WithTap(row, a);
-    }
-
-    View WithTap(View view, Article a)
-    {
-        var tap = new TapGestureRecognizer();
-        tap.Tapped += (_, _) => Navigate(a.Link);
-        view.GestureRecognizers.Add(tap);
-        SemanticProperties.SetDescription(view, a.Title + ", " + a.Source);
-        return view;
+        else ApplyTopBarContrast(null);
     }
 
     void AddHistory(string? url, string? title, TabState tab)
@@ -659,6 +458,7 @@ public partial class BrowserPage : ContentPage
         tab.VideoId = null;
         Web.Source = "about:blank";
         Start.IsVisible = true;
+        TopBar.IsVisible = false;
         tab.Preview = null; tab.PreviewIsHome = false;
         Url.Text = string.Empty;
         UpdateSecurityIndicator(null);
@@ -691,7 +491,7 @@ public partial class BrowserPage : ContentPage
         {
             if (refresh)
             {
-                Plat?.Reload();
+                ReloadCurrent();
                 PullIndicator.TranslationY = 40;
                 await PullGlyph.RotateTo(PullGlyph.Rotation + 360, 650, Easing.CubicInOut);
             }
@@ -862,6 +662,9 @@ public partial class BrowserPage : ContentPage
             Preferences.Set("theme", enabled ? 2 : 1);
             App.ApplyTheme();
         });
+        // Downloads and the Control Center left the bottom bar; they live here now.
+        QuickAction("download", "Downloads", NavigationService.OpenDownloads);
+        QuickAction("more-h", "Control Center", () => { OnMenu(this, EventArgs.Empty); return Task.CompletedTask; });
         QuickAction("shield", "Privacy dashboard", OnPrivacyDashboard);
         QuickAction("sliders", "All browser settings", NavigationService.OpenSettings);
     }
@@ -953,10 +756,18 @@ public partial class BrowserPage : ContentPage
         Item("trash", "Clear cookies and history", ClearBrowserData);
     }
 
+    // Normal and private tabs are counted separately: the badge shows the tabs of the mode you are in.
+    int ModeTabCount()
+    {
+        var inc = _tabs.Count > _tab && _tab >= 0 && _tabs[_tab].IsIncognito;
+        return _tabs.Count(t => t.IsIncognito == inc);
+    }
+
     void UpdateTabBtn()
     {
-        TabBtn.Text = $"▢{_tabs.Count}";
-        if (NavTabsCount != null) NavTabsCount.Text = _tabs.Count > 99 ? "99+" : _tabs.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var count = ModeTabCount();
+        TabBtn.Text = $"▢{count}";
+        if (NavTabsCount != null) NavTabsCount.Text = count > 99 ? "99+" : count.ToString(System.Globalization.CultureInfo.InvariantCulture);
         UpdateBrowserNavigationUi();
     }
 
@@ -965,10 +776,26 @@ public partial class BrowserPage : ContentPage
         if (NavBackBtn == null) return;
         var native = Plat;
         var onWebPage = !Start.IsVisible && native != null;
-        NavBackBtn.IsEnabled = onWebPage && native!.CanGoBack();
+        // Back: previous page, or home when the page has no history. Dimmed only on the home page.
+        NavBackBtn.IsEnabled = onWebPage;
         NavForwardBtn.IsEnabled = onWebPage && native!.CanGoForward();
-        NavBackBtn.Opacity = NavBackBtn.IsEnabled ? 1 : 0.38;
+        NavBackBtn.Opacity = onWebPage ? 1 : 0.38;
         NavForwardBtn.Opacity = NavForwardBtn.IsEnabled ? 1 : 0.38;
+        NavHomePill.BackgroundColor = Start.IsVisible ? Tokens.Get("Accent").WithAlpha(0.16f) : Colors.Transparent;
+    }
+
+    void OnNavHome(object? sender, EventArgs e)
+    {
+        if (!Start.IsVisible) GoStartPage();
+        UpdateBrowserNavigationUi();
+    }
+
+    void OnNavBack(object? sender, EventArgs e)
+    {
+        var native = Plat;
+        if (Start.IsVisible || native == null) return;
+        if (native.CanGoBack()) native.GoBack(); else GoStartPage();
+        Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(120), UpdateBrowserNavigationUi);
     }
 
     void UpdateSecurityIndicator(string? url)
@@ -984,20 +811,8 @@ public partial class BrowserPage : ContentPage
         var show = PageOpen && !Url.IsFocused;
         SiteInfoBtn.IsVisible = show;
         ShieldBtn.IsVisible = show;
-        PipBtn.IsVisible = show && IsYoutubeWatchPage();
+        ScanBtn.IsVisible = !Url.IsFocused;
     }
-
-    bool IsYoutubeWatchPage()
-    {
-        if (!Uri.TryCreate(Plat?.Url, UriKind.Absolute, out var u)) return false;
-        var h = u.Host.ToLowerInvariant();
-        if (h == "youtu.be") return true;
-        var yt = h == "youtube.com" || h.EndsWith(".youtube.com");
-        var p = u.AbsolutePath;
-        return yt && (p.StartsWith("/watch", StringComparison.Ordinal) || p.StartsWith("/shorts", StringComparison.Ordinal) || p.StartsWith("/live", StringComparison.Ordinal));
-    }
-
-    bool VideoOnPage() => (_tabs.Count > _tab && _tabs[_tab].VideoId != null) || _found.Any(IsDirectVideoUrl) || FacebookMedia.IsFacebook(Plat?.Url);
 
     SiteContext BuildSiteContext()
     {
@@ -1015,7 +830,7 @@ public partial class BrowserPage : ContentPage
             PickElement = StartElementPicker,
             AllowDomainAsync = () => AllowDomainOnSite(host),
             GlobalSettingsAsync = OnPrivacyDashboard,
-            Reload = () => { var wv = Plat; if (wv == null) return; SiteRules.ApplyTo(wv, host); wv.Reload(); }
+            Reload = () => { var wv = Plat; if (wv == null) return; SiteRules.ApplyTo(wv, host); ReloadPage(wv); }
         };
     }
 
@@ -1084,7 +899,7 @@ public partial class BrowserPage : ContentPage
                 cookies.Flush();
             }
             WebStorage.Instance?.DeleteOrigin(origin);
-            Plat?.Reload();
+            ReloadCurrent();
             AppToast.Show("Data of " + host + " deleted", ToastKind.Success);
         }
         catch { AppToast.Show("Could not delete the data of this site", ToastKind.Warning); }
@@ -1113,211 +928,10 @@ public partial class BrowserPage : ContentPage
         }
     }
 
-    const string PipOnJs = """
-    (function(){
-      var videos=[].slice.call(document.querySelectorAll('video'));
-      var visible=function(v){var r=v.getBoundingClientRect();return r.width>80&&r.height>45&&r.bottom>0&&r.right>0&&r.top<innerHeight&&r.left<innerWidth;};
-      var playing=videos.filter(function(v){return !v.paused&&!v.ended&&v.readyState>=2&&v.videoWidth>0&&visible(v);});
-      playing.sort(function(a,b){var ar=a.getBoundingClientRect(),br=b.getBoundingClientRect();return br.width*br.height-ar.width*ar.height;});
-      var v=playing[0]||videos.find(function(x){return !x.paused&&!x.ended&&x.readyState>=2&&x.videoWidth>0;})||
-        videos.find(function(x){return x.readyState>=2&&x.videoWidth>0&&visible(x);});
-      if(!v)return 'none';
-      window.__spPipVideo=v;
-      var style=document.getElementById('__sp_pip_css');
-      if(!style){
-        style=document.createElement('style');style.id='__sp_pip_css';
-        style.textContent='html.__sp_pip,html.__sp_pip body{width:100%!important;height:100%!important;min-height:100%!important;margin:0!important;padding:0!important;overflow:hidden!important;background:#000!important}'+
-          'html.__sp_pip .__sp_anc{transform:none!important;filter:none!important;perspective:none!important;contain:none!important;overflow:visible!important;clip-path:none!important;will-change:auto!important}'+
-          'html.__sp_pip body *:not(.__sp_anc):not(video){visibility:hidden!important}'+
-          'html.__sp_pip body video:not(.__sp_v){visibility:hidden!important}'+
-          'html.__sp_pip video.__sp_v{display:block!important;position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;z-index:2147483647!important;object-fit:contain!important;background:#000!important;visibility:visible!important;transform:none!important;margin:0!important}';
-        document.documentElement.appendChild(style);
-      }
-      for(var a=v.parentElement;a&&a!==document.documentElement;a=a.parentElement)a.classList.add('__sp_anc');
-      v.classList.add('__sp_v');document.documentElement.classList.add('__sp_pip');
-      return 'on|'+(v.videoWidth||16)+'|'+(v.videoHeight||9);
-    })();
-    """;
-    const string PipOffJs = """
-    (function(){
-      document.documentElement.classList.remove('__sp_pip');
-      [].slice.call(document.querySelectorAll('.__sp_anc')).forEach(function(a){a.classList.remove('__sp_anc')});
-      [].slice.call(document.querySelectorAll('video.__sp_v')).forEach(function(v){v.classList.remove('__sp_v')});
-      var style=document.getElementById('__sp_pip_css');if(style)style.remove();
-      window.__spPipVideo=null;
-    })();
-    """;
-
-    bool _inPip;
-    bool _pipReady;
-    public bool IsPipSessionReady => _pipReady || _inPip;
-    int _pipWidth = 16, _pipHeight = 9;
-
-    Android.App.PictureInPictureParams BuildPipParams(bool autoEnter)
-    {
-        var width = Math.Max(1, _pipWidth);
-        var height = Math.Max(1, _pipHeight);
-        var ratio = Math.Clamp((double)width / height, 1d / 2.39d, 2.39d);
-        var builder = new Android.App.PictureInPictureParams.Builder();
-        builder.SetAspectRatio(new Android.Util.Rational((int)Math.Round(ratio * 1000), 1000));
-        // The WebView bounds are not the video's bounds; omitting a false source hint
-        // lets Android perform the PiP transition using the actual window geometry.
-        if (Android.OS.Build.VERSION.SdkInt >= Android.OS.BuildVersionCodes.S)
-        {
-            builder.SetSeamlessResizeEnabled(true);
-            builder.SetAutoEnterEnabled(autoEnter);
-        }
-        return builder.Build()!;
-    }
-
-    void OnPip(object? sender, EventArgs e)
-    {
-        var activity = Platform.CurrentActivity;
-        var webView = Plat;
-        if (activity == null || webView == null) return;
-        if (Android.OS.Build.VERSION.SdkInt < Android.OS.BuildVersionCodes.O ||
-            !activity.PackageManager!.HasSystemFeature(Android.Content.PM.PackageManager.FeaturePictureInPicture))
-        {
-            AppToast.Show("Picture in picture is not available on this phone", ToastKind.Warning);
-            return;
-        }
-        if (!IsYoutubeWatchPage())
-        {
-            AppToast.Show("Picture in picture is available on YouTube videos", ToastKind.Info);
-            return;
-        }
-
-        SetPipChrome(true);
-        webView.EvaluateJavascript(PipOnJs, new RawJsCb(raw =>
-        {
-            string value;
-            try { value = JsonSerializer.Deserialize<string>(raw ?? "\"none\"") ?? "none"; }
-            catch { value = raw?.Trim('\"') ?? "none"; }
-            if (!value.StartsWith("on|", StringComparison.Ordinal))
-            {
-                MainThread.BeginInvokeOnMainThread(() =>
-                {
-                    SetPipChrome(false);
-                    AppToast.Show("No playable video found on this page", ToastKind.Info);
-                });
-                return;
-            }
-
-            var parts = value.Split('|');
-            if (parts.Length >= 3)
-            {
-                _ = int.TryParse(parts[1], out _pipWidth);
-                _ = int.TryParse(parts[2], out _pipHeight);
-            }
-            MainThread.BeginInvokeOnMainThread(async () =>
-            {
-                try
-                {
-                    await Task.Delay(110);
-                    if (Plat != webView || !PageOpen)
-                    {
-                        _pipReady = false;
-                        SetPipChrome(false);
-                        webView.EvaluateJavascript(PipOffJs, null);
-                        return;
-                    }
-                    _pipReady = true;
-                    var parameters = BuildPipParams(true);
-                    activity.SetPictureInPictureParams(parameters);
-                    var entered = activity.EnterPictureInPictureMode(parameters);
-                    _inPip = entered;
-                    if (!entered)
-                    {
-                        _pipReady = false;
-                        AppToast.Show("Could not start picture in picture", ToastKind.Warning);
-                        SetPipChrome(false);
-                        webView.EvaluateJavascript(PipOffJs, null);
-                    }
-                }
-                catch
-                {
-                    _inPip = false;
-                    _pipReady = false;
-                    SetPipChrome(false);
-                    webView.EvaluateJavascript(PipOffJs, null);
-                    AppToast.Show("Could not start picture in picture", ToastKind.Warning);
-                }
-            });
-        }));
-    }
-
-    public void TryEnterPipOnLeave()
-    {
-        if (!_pipReady || _inPip || Android.OS.Build.VERSION.SdkInt < Android.OS.BuildVersionCodes.O) return;
-        try
-        {
-            var activity = Platform.CurrentActivity;
-            if (activity == null) return;
-            _inPip = activity.EnterPictureInPictureMode(BuildPipParams(false));
-        }
-        catch { _inPip = false; }
-    }
-
-    void SetPipChrome(bool pip)
-    {
-        if (pip) { MenuLayer.IsVisible = false; QuickSettingsLayer.IsVisible = false; }
-        TopBar.IsVisible = !pip;
-        BottomChrome.IsVisible = !pip;
-        PullIndicator.IsVisible = false;
-        if (pip) DlBtn.IsVisible = false; else UpdateDownloadButton();
-        SetBottomBarVisible(!pip);
-    }
-
-    public void OnPipChanged(bool inPip)
-    {
-        _inPip = inPip;
-        if (!inPip) _pipReady = false;
-        SetPipChrome(inPip);
-        if (inPip)
-        {
-            PlaybackService.AppVisible = true;
-            PlaybackState.AppResumed();
-            Plat?.OnResume();
-            Plat?.ResumeTimers();
-        }
-        else
-        {
-            Plat?.EvaluateJavascript(PipOffJs, null);
-
-            try { Platform.CurrentActivity?.SetPictureInPictureParams(BuildPipParams(false)); } catch { }
-        }
-    }
-
-    static void SetBottomBarVisible(bool visible)
-    {
-        try
-        {
-            var root = Platform.CurrentActivity?.Window?.DecorView;
-            if (root == null) return;
-            var stack = new Stack<Android.Views.View>();
-            stack.Push(root);
-            while (stack.Count > 0)
-            {
-                var v = stack.Pop();
-                if (v.GetType().Name.Contains("BottomNavigationView", StringComparison.Ordinal)) { v.Visibility = Android.Views.ViewStates.Gone; return; }
-                if (v is Android.Views.ViewGroup g) for (var i = 0; i < g.ChildCount; i++) { var c = g.GetChildAt(i); if (c != null) stack.Push(c); }
-            }
-        }
-        catch { }
-    }
 
     async void OnToolbarDownloads(object? s, EventArgs e) => await NavigationService.OpenDownloads();
-    async void OnOpenHistory(object? s, EventArgs e) => await NavigationService.OpenHistory();
     async void OnOpenBookmarks(object? s, EventArgs e) => await ShowBookmarks();
-    async void OnOpenNewTab(object? s, EventArgs e) => await NewTab(false);
-    void OnToolbarSearch(object? s, EventArgs e)
-    {
-        Url.Focus();
-        Url.CursorPosition = 0;
-        Url.SelectionLength = Url.Text?.Length ?? 0;
-    }
     async void OnToolbarTabsTap(object? s, TappedEventArgs e) => await ShowTabs();
-    void OnToolbarMenu(object? s, EventArgs e) => OnMenu(s, e);
     async void OnQuickSettings(object? s, EventArgs e) => await OpenQuickSettingsAsync();
 
     async Task RestoreClosedTab()
@@ -1406,6 +1020,7 @@ public partial class BrowserPage : ContentPage
                     Url = item.Url,
                     Title = title,
                     DesktopMode = item.DesktopMode,
+                    GroupId = item.GroupId,
                     SavedScrollY = Math.Max(0, item.ScrollY),
                     PendingScrollY = Math.Max(0, item.ScrollY),
                     HasLoaded = false,
@@ -1447,7 +1062,7 @@ public partial class BrowserPage : ContentPage
             var session = new BrowserSession
             {
                 SelectedIndex = selectedIndex >= 0 ? selectedIndex : 0,
-                Tabs = regularTabs.Select(t => new SessionTab { Url = t.Url, Title = t.Title, DesktopMode = t.DesktopMode, ScrollY = CurrentScroll(t) }).ToList(),
+                Tabs = regularTabs.Select(t => new SessionTab { Url = t.Url, Title = t.Title, DesktopMode = t.DesktopMode, ScrollY = CurrentScroll(t), GroupId = t.GroupId }).ToList(),
                 RecentlyClosed = _closedTabs
                     .Where(t => !t.Incognito && Uri.TryCreate(t.Url, UriKind.Absolute, out var u) &&
                         (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps))
@@ -1474,7 +1089,7 @@ public partial class BrowserPage : ContentPage
         if (tab.View.Handler?.PlatformView is Android.Webkit.WebView native)
         {
             tab.DefaultUserAgent ??= native.Settings.UserAgentString;
-            native.Settings.UserAgentString = enabled ? DesktopUserAgent(tab.DefaultUserAgent) : tab.DefaultUserAgent;
+            ApplyDesktopMode(tab, native);
             try { native.Reload(); } catch { }
         }
         PersistSession();
@@ -1504,6 +1119,13 @@ public partial class BrowserPage : ContentPage
 
     void ShowTab()
     {
+        ShowTabCore();
+        RefreshGroupStrip();   // after Start/WebView visibility is known
+        UpdateBrowserNavigationUi();
+    }
+
+    void ShowTabCore()
+    {
         for (var i = 0; i < _tabs.Count; i++) if (i != _tab && _tabs[i].PickToken != null) StopElementPicker(_tabs[i]);
         var t = _tabs[_tab];
         _sn = t.Sniffer;
@@ -1527,6 +1149,7 @@ public partial class BrowserPage : ContentPage
         if (string.IsNullOrEmpty(t.Url) || t.Url == "about:blank")
         {
             Start.IsVisible = true;
+            TopBar.IsVisible = false;
             Url.Text = "";
             UpdateSecurityIndicator(null);
             UpdateBrowserNavigationUi();
@@ -1534,6 +1157,7 @@ public partial class BrowserPage : ContentPage
             return;
         }
         Start.IsVisible = false;
+        TopBar.IsVisible = true;
         Url.Text = t.Url;
         UpdateBrowserNavigationUi();
         if (!t.HasLoaded)
@@ -1547,6 +1171,62 @@ public partial class BrowserPage : ContentPage
         if (t.Sniffer?.Page is string current && current.Length > 0) CheckYt(current);
     }
 
+    // Tabs of the same group (and mode) are shown side by side above the bottom bar.
+    void RefreshGroupStrip()
+    {
+        try
+        {
+            var cur = _tab >= 0 && _tab < _tabs.Count ? _tabs[_tab] : null;
+            var gid = cur?.GroupId;
+            var members = new List<int>();
+            if (cur != null && gid != null)
+                for (var i = 0; i < _tabs.Count; i++)
+                    if (_tabs[i].GroupId == gid && _tabs[i].IsIncognito == cur.IsIncognito) members.Add(i);
+            if (cur != null && gid != null && members.Count < 2) { foreach (var i in members) _tabs[i].GroupId = null; members.Clear(); }
+            GroupStrip.IsVisible = members.Count >= 2 && !Start.IsVisible;
+            GroupChips.Children.Clear();
+            if (members.Count < 2) return;
+            var dark = ThemePalette.IsDark;
+            var normalBg = Color.FromArgb(dark ? "#26FFFFFF" : "#14000000");
+            var normalFg = Color.FromArgb(dark ? "#EAF5FC" : "#24364A");
+            Microsoft.Maui.Controls.Border Chip(string text, bool current, Func<Task> tap)
+            {
+                var chip = new Microsoft.Maui.Controls.Border
+                {
+                    Padding = new Thickness(12, 6), StrokeThickness = 0, MaximumWidthRequest = 150, VerticalOptions = LayoutOptions.Center,
+                    StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 13 },
+                    BackgroundColor = current ? Tokens.Get("Accent") : normalBg,
+                    Content = new Label { Text = text, FontSize = 12, MaxLines = 1, LineBreakMode = LineBreakMode.TailTruncation, TextColor = current ? Colors.White : normalFg, VerticalOptions = LayoutOptions.Center }
+                };
+                var g = new TapGestureRecognizer();
+                g.Tapped += async (_, _) => { try { await tap(); } catch { } };
+                chip.GestureRecognizers.Add(g);
+                return chip;
+            }
+            foreach (var i in members)
+            {
+                var t = _tabs[i];
+                var idx = i;
+                var blank = string.IsNullOrEmpty(t.Url) || t.Url == "about:blank";
+                var title = blank ? "New tab" : (string.IsNullOrWhiteSpace(t.Title) || t.Title == "New tab" ? HostOf(t.Url) : t.Title.Trim());
+                if (string.IsNullOrEmpty(title)) title = "Tab";
+                GroupChips.Children.Add(Chip(title, i == _tab, () =>
+                {
+                    if (idx >= 0 && idx < _tabs.Count && idx != _tab) { SaveTab(); _tab = idx; ShowTab(); }
+                    return Task.CompletedTask;
+                }));
+            }
+            GroupChips.Children.Add(Chip("＋", false, async () =>
+            {
+                var from = _tabs[_tab];
+                await NewTab(from.IsIncognito);
+                var created = _tabs[_tab];
+                if (!ReferenceEquals(created, from)) { created.GroupId = from.GroupId; RefreshGroupStrip(); }
+            }));
+        }
+        catch (Exception ex) { Android.Util.Log.Warn("SurfPlay.Tabs", "Group strip: " + ex.GetType().Name); }
+    }
+
     public Task OpenNewTab(bool incognito) => NewTab(incognito);
     public int OpenTabCount => _tabs.Count;
     public void RefreshQuickAccess() => MainThread.BeginInvokeOnMainThread(BuildQuickAccess);
@@ -1556,7 +1236,7 @@ public partial class BrowserPage : ContentPage
         if (incognito && !IncognitoProfile.Supported)
         {
             await PremiumDialog.InfoAsync(this, "Private profile unavailable",
-                "This device's Android System WebView does not support isolated browser profiles. SurfPlay will not open a tab that could share cookies or logins with regular browsing. Update Android System WebView/Chrome and try again.");
+                "This device's Android System WebView does not support isolated browser profiles. SurfPlay will not open a tab that could share cookies or logins with regular browsing. Update Android System WebView/Chrome and try again.\n\nCode: " + IncognitoProfile.LastError);
             return;
         }
         if (_tabs.Count >= MaxTabs)
@@ -1579,18 +1259,28 @@ public partial class BrowserPage : ContentPage
         _tab = _tabs.Count - 1;
         if (incognito)
         {
-            for (var i = 0; i < 60 && tab.View.Handler?.PlatformView is not Android.Webkit.WebView; i++)
+            // The WebView handler is only created once the view is attached and visible, so show the
+            // tab first, then wait for the handler (up to 10 s) instead of a fixed 3 s that failed on
+            // slow or busy phones. The isolated profile is applied the moment the handler exists.
+            ShowTab();
+            var ready = false;
+            for (var i = 0; i < 200; i++)
+            {
+                if (tab.View.Handler?.PlatformView is Android.Webkit.WebView) { ready = true; break; }
                 await Task.Delay(50);
-            if (!tab.Isolated)
+            }
+            if (!ready || !tab.Isolated)
             {
                 WebHost.Remove(tab.View);
                 _tabs.Remove(tab);
                 _tab = Math.Max(0, _tabs.Count - 1);
                 ShowTab();
-                await PremiumDialog.InfoAsync(this, "Private profile unavailable",
-                    "Android WebView could not attach the isolated private profile. No website was opened, and your regular cookies were not exposed to a private tab.");
-                return;
+                await PremiumDialog.InfoAsync(this, "Private profile unavailable", (ready
+                    ? "Android WebView could not attach the isolated private profile. No website was opened, and your regular cookies were not exposed to a private tab."
+                    : "Android WebView took too long to start the private tab. No website was opened. Please try again.")
+                    + "\n\nCode: " + (ready ? IncognitoProfile.LastError : "handler timeout"));
             }
+            return;
         }
         ShowTab();
     }
@@ -1616,7 +1306,7 @@ public partial class BrowserPage : ContentPage
             else if (i == _tab && Start.IsVisible && blank && !t.IsIncognito) { t.Preview = CaptureStartPreview() ?? t.Preview; t.PreviewIsHome = t.Preview != null; }
             else if (blank && !t.PreviewIsHome) t.Preview = null;
             var preview = t.IsIncognito || (blank && !t.PreviewIsHome) ? null : t.Preview;
-            list.Add(new TabInfo(i, title, host, icon, t.IsIncognito, i == _tab, t.IsPlaying, blank, preview));
+            list.Add(new TabInfo(i, title, host, icon, t.IsIncognito, i == _tab, t.IsPlaying, blank, preview, t.GroupId));
         }
         return list;
     }
@@ -1724,7 +1414,9 @@ public partial class BrowserPage : ContentPage
         if (wasCurrent) ShowTab();
         if (removed.IsIncognito && !_tabs.Any(t => t.IsIncognito))
         {
+            var closedPrivateSession = IncognitoProfile.CurrentSessionId;
             IncognitoProfile.WipeSoon();
+            DownloadRepository.ClearPrivateJobs(closedPrivateSession);
             _closedTabs.RemoveAll(x => x.Incognito);
         }
         await Task.CompletedTask;
@@ -1756,6 +1448,26 @@ public partial class BrowserPage : ContentPage
         if (_playbackTab < 0 || _playbackTab >= _tabs.Count) return;
         _tab = _playbackTab;
         ShowTab();
+    }
+
+    // A page that arrived via Share gets a one-time download picker the moment its first
+    // video is detected (within 30 s), so the user does not have to hunt for the button.
+    object? _autoOfferTab;
+    DateTime _autoOfferUntil;
+
+    public async Task OpenSharedPage(string url)
+    {
+        await OpenExternal(url, false);
+        _autoOfferTab = _tabs[_tab];
+        _autoOfferUntil = DateTime.UtcNow.AddSeconds(30);
+    }
+
+    void TryAutoOffer(object tab, string foundUrl)
+    {
+        if (!ReferenceEquals(_autoOfferTab, tab) || DateTime.UtcNow > _autoOfferUntil || !IsDirectVideoUrl(foundUrl)) return;
+        if (!ReferenceEquals(_tabs[_tab], tab)) return;
+        _autoOfferTab = null;
+        _ = DlPick();
     }
 
     public async Task OpenExternal(string url, bool preferNewTab)
@@ -1794,6 +1506,7 @@ public partial class BrowserPage : ContentPage
         if (_tabs.Count > _tab) _tabs[_tab].Placeholder = false;
         url = PrivacyPolicy.UpgradeHttpUrl(url);
         Start.IsVisible = false;
+        TopBar.IsVisible = true;
         UpdateSecurityIndicator(url);
         UpdateBrowserNavigationUi();
         _found.Clear();
@@ -1819,6 +1532,108 @@ public partial class BrowserPage : ContentPage
         Url.Unfocus();
         HomeSearch.Unfocus();
         HomeSearch.Text = "";
+    }
+
+    void OnHomeSearch(object? s, EventArgs e)
+    {
+        var value = HomeSearch.Text?.Trim();
+        if (string.IsNullOrWhiteSpace(value)) return;
+        Url.Text = value;
+        OnGo(Url, EventArgs.Empty);
+    }
+
+    // The home search sits low on the page; when tapped it moves to the top as the address bar.
+    void OnHomeSearchFocused(object? s, FocusEventArgs e)
+    {
+        if (!Start.IsVisible) return;
+        _homeBarActive = true;
+        HeadGlass.IsVisible = false;
+        TopBar.IsVisible = true;
+        Url.Text = HomeSearch.Text ?? string.Empty;
+        HomeSearch.Unfocus();
+        Dispatcher.Dispatch(() => Url.Focus());
+    }
+
+    void OnHomeThemeToggle(object? sender, EventArgs e)
+    {
+        var enableDark = !ThemePalette.IsDark;
+        Preferences.Set("theme", enableDark ? 2 : 1);
+        App.ApplyTheme();
+        HomeThemeBtn.Text = enableDark ? "☀" : "☾";
+    }
+
+    async void OnHomeSettings(object? sender, EventArgs e) => await NavigationService.OpenSettings();
+    async void OnHomePrivacy(object? sender, EventArgs e) => await OnPrivacyDashboard();
+
+    void RefreshHomeStats()
+    {
+        StatBlocked.Text = PrivacyStats.Blocked.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+        StatSaved.Text = PrivacyStats.FormatSaved();
+    }
+
+    async void OnHomeViewHistory(object? sender, EventArgs e) => await Navigation.PushModalAsync(new BrowserHistoryPage());
+
+    void BuildHomeFeed()
+    {
+        if (RecentRows == null || ActiveDownloadGlass == null) return;
+        RecentRows.Children.Clear();
+        var history = Store.Load("bhist").Where(x => IsWeb(x.Id)).Take(3).ToList();
+        RecentEmpty.IsVisible = history.Count == 0;
+        foreach (var item in history)
+        {
+            var icon = new Image { WidthRequest = 30, HeightRequest = 30, Aspect = Aspect.AspectFit, VerticalOptions = LayoutOptions.Center };
+            var fallback = new Label { Text = "◎", FontSize = 23, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center, TextColor = Color.FromArgb("#3487E8") };
+            var iconHost = new Grid { WidthRequest = 34, HeightRequest = 34, Children = { fallback, icon } };
+            Favicons.Load(item.Id, src => { icon.Source = src; icon.IsVisible = true; fallback.IsVisible = false; });
+            var title = new Label { Text = item.Title, FontSize = 12, FontAttributes = FontAttributes.Bold, LineBreakMode = LineBreakMode.TailTruncation, TextColor = ThemePalette.IsDark ? Color.FromArgb("#F0F5FF") : Color.FromArgb("#22324A") };
+            var subtitle = new Label { Text = item.Channel, FontSize = 10, LineBreakMode = LineBreakMode.TailTruncation, TextColor = ThemePalette.IsDark ? Color.FromArgb("#A7B8D1") : Color.FromArgb("#71819A") };
+            var labels = new VerticalStackLayout { Spacing = 2, VerticalOptions = LayoutOptions.Center, Children = { title, subtitle } };
+            var time = new Label { Text = item.PublishedLocal == default ? "" : item.PublishedLocal.ToString("h:mm tt"), FontSize = 9, TextColor = ThemePalette.IsDark ? Color.FromArgb("#A7B8D1") : Color.FromArgb("#71819A"), VerticalOptions = LayoutOptions.Center };
+            var row = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, ColumnSpacing = 9, Padding = new Thickness(2, 7) };
+            row.Add(iconHost, 0, 0); row.Add(labels, 1, 0); row.Add(time, 2, 0);
+            var tap = new TapGestureRecognizer(); tap.Tapped += (_, _) => Navigate(item.Id); row.GestureRecognizers.Add(tap);
+            RecentRows.Children.Add(row);
+            if (history.IndexOf(item) < history.Count - 1) RecentRows.Children.Add(new BoxView { HeightRequest = 1, BackgroundColor = ThemePalette.IsDark ? Color.FromArgb("#263A55") : Color.FromArgb("#E6EDF6") });
+        }
+
+        DlJob? active = null;
+        var privateStart = _tabs.Count > _tab && _tabs[_tab].IsIncognito;
+        if (!privateStart) lock (DlJob.All) active = DlJob.All.FirstOrDefault(j => !j.IsPrivate && j.IsActive);
+        ActiveDownloadGlass.IsVisible = active != null;
+        if (active != null)
+        {
+            ActiveDownloadName.Text = string.IsNullOrWhiteSpace(active.Title) ? "Downloading file" : active.Title;
+            var detail = active.Pct + "%";
+            if (!string.IsNullOrWhiteSpace(active.SpeedLine)) detail += " · " + active.SpeedLine.Replace("Speed: ", "");
+            ActiveDownloadDetail.Text = detail;
+            ActiveDownloadProgress.Progress = Math.Clamp(active.Pct / 100d, 0, 1);
+        }
+    }
+
+    void OnHomeVoice(object? s, EventArgs e)
+    {
+        AppToast.Show("Voice search is not available on this device yet. Use the keyboard microphone.", ToastKind.Info);
+        HomeSearch.Focus();
+    }
+
+    void OnHomeScan(object? s, EventArgs e) => OnScan(s, e);
+
+    // QR scan: a web address opens directly; any other text is placed in the address bar.
+    async void OnScan(object? sender, EventArgs e)
+    {
+        try
+        {
+            var text = (await QrScanner.ScanAsync())?.Trim();
+            if (string.IsNullOrEmpty(text)) return;
+            var isWeb = Uri.TryCreate(text, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps);
+            if (isWeb) { Navigate(text); return; }
+            Url.Text = text;
+            Url.Focus();
+        }
+        catch (Exception ex)
+        {
+            AppToast.Show("QR scanner is not available: " + ex.Message, ToastKind.Warning);
+        }
     }
 
     void OnGo(object? s, EventArgs e)
@@ -1852,6 +1667,8 @@ public partial class BrowserPage : ContentPage
         _suggestSeq++;
         UpdateBarIcons();
         UpdateDownloadButton();
+        _homeBarActive = false;
+        if (Start.IsVisible) { TopBar.IsVisible = false; HeadGlass.IsVisible = true; }
 
         // Close the custom suggestion panel as soon as the address field loses focus.
         // Do not leave clipboard actions visible after the user exits the address bar.
@@ -1937,7 +1754,7 @@ public partial class BrowserPage : ContentPage
         string? clip = null;
         try { clip = await Clipboard.Default.GetTextAsync(); } catch { }
         if (!Url.IsFocused) return;
-        if (!string.IsNullOrWhiteSpace(clip) && next < _suggestRows.Count)
+        if (!Start.IsVisible && !string.IsNullOrWhiteSpace(clip) && next < _suggestRows.Count)
             _suggestRows[next++].Bind(new AddressSuggestion("action:paste", "Paste from clipboard", "Use copied text or link", SuggestionKind.Paste), Array.Empty<string>());
         var current = Plat?.Url;
         if (!string.IsNullOrWhiteSpace(current) && Uri.TryCreate(current, UriKind.Absolute, out var uri) && (uri.Scheme == "http" || uri.Scheme == "https"))
@@ -2004,10 +1821,7 @@ public partial class BrowserPage : ContentPage
             cards.Add(card, span ? 0 : col, row);
             if (span) Grid.SetColumnSpan(card, 2);
         }
-        AddCard("image", "Wallpaper", "Choose a background image or colour", () => BrowserBackground.ChooseAsync(this));
         AddCard("star", "Quick access", "Add, remove and reorder shortcuts", async () => { _quickEdit = true; QuickEditBtn.Text = "Done"; BuildQuickAccess(); await Task.CompletedTask; });
-        AddCard("tv", "Browser tools", Preferences.Get("start_show_browser_tools", true) ? "Visible · tap to hide" : "Hidden · tap to show", async () => { Preferences.Set("start_show_browser_tools", !Preferences.Get("start_show_browser_tools", true)); ApplyStartPagePreferences(); await Task.CompletedTask; });
-        AddCard("shield-check", "Privacy card", Preferences.Get("start_show_privacy_card", true) ? "Visible · tap to hide" : "Hidden · tap to show", async () => { Preferences.Set("start_show_privacy_card", !Preferences.Get("start_show_privacy_card", true)); ApplyStartPagePreferences(); await Task.CompletedTask; });
         AddCard("bookmark", "Quick access section", Preferences.Get("start_show_quick_access", true) ? "Visible · tap to hide" : "Hidden · tap to show", async () => { Preferences.Set("start_show_quick_access", !Preferences.Get("start_show_quick_access", true)); ApplyStartPagePreferences(); await Task.CompletedTask; });
         AddCard("sliders", "Shortcut layout", "Columns and spacing", ChooseQuickAccessLayoutAsync);
         AddCard("theme", "More appearance", "Open full appearance settings", NavigationService.OpenSettings, true);
@@ -2031,11 +1845,14 @@ public partial class BrowserPage : ContentPage
         AppToast.Show("Quick access layout updated.", ToastKind.Success);
     }
 
+    bool _tilesDark;
+
     void BuildQuickAccess()
     {
         _tilesKey = _pal.Key;
+        _tilesDark = ThemePalette.IsDark;
         var items = QuickAccess.Load();
-        var columns = Math.Clamp(Preferences.Get("start_quick_columns", 4), 3, 4);
+        var columns = Math.Clamp(Preferences.Get("start_quick_columns", 5), 3, 5);
         var compact = Preferences.Get("start_quick_compact", false);
         StartLinks.Children.Clear();
         StartLinks.RowDefinitions.Clear();
@@ -2051,43 +1868,45 @@ public partial class BrowserPage : ContentPage
         }
         if (items.Count < QuickAccess.Max)
         {
-            StartLinks.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-            var add = AddShortcutTile();
-            StartLinks.Add(add, 0, StartLinks.RowDefinitions.Count - 1);
-            Grid.SetColumnSpan(add, columns);
+            var slot = items.Count;
+            if (slot % columns == 0) StartLinks.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            StartLinks.Add(AddShortcutTile(), slot % columns, slot / columns);
         }
     }
 
     View QuickTile(FeedItem item, bool compact)
     {
-        var badgeSize = compact ? 50 : 58;
-        var iconSize = compact ? 29 : 34;
+        var badgeSize = compact ? 42 : 46;
+        var iconSize = compact ? 28 : 31;
         var letter = string.IsNullOrWhiteSpace(item.Title) ? "?" : item.Title.Trim()[..1].ToUpperInvariant();
-        var glyph = new Label { Text = _quickEdit ? "✎" : letter, TextColor = Colors.White, FontSize = compact ? 20 : 23, FontAttributes = FontAttributes.Bold, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
+        var glyph = new Label { Text = letter, TextColor = Colors.White, FontSize = compact ? 20 : 23, FontAttributes = FontAttributes.Bold, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
         var icon = new Image { WidthRequest = iconSize, HeightRequest = iconSize, Aspect = Aspect.AspectFit, IsVisible = false, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
         var badge = new Border
         {
             WidthRequest = badgeSize, HeightRequest = badgeSize, StrokeThickness = 0, HorizontalOptions = LayoutOptions.Center,
-            StrokeShape = new Microsoft.Maui.Controls.Shapes.Ellipse(),
-            BackgroundColor = _quickEdit ? Tokens.Get("AccentSoft") : Tokens.Get("Accent"),
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 13 },
+            BackgroundColor = _quickEdit ? Tokens.Get("AccentSoft") : (ThemePalette.IsDark ? Color.FromArgb("#172B45") : Color.FromArgb("#EAF2FC")),
             Content = new Grid { Children = { glyph, icon } }
         };
-        if (!_quickEdit)
-            Favicons.Load(item.Id, src =>
+        Favicons.Load(item.Id, src =>
             {
                 icon.Source = src; icon.IsVisible = true; glyph.IsVisible = false;
 
                 badge.BackgroundColor = Colors.White; badge.Stroke = Color.FromArgb("#26000000"); badge.StrokeThickness = 1;
             });
         var name = new Label { Text = item.Title, FontSize = 11, HorizontalTextAlignment = TextAlignment.Center, HorizontalOptions = LayoutOptions.Fill, LineBreakMode = LineBreakMode.TailTruncation, MaxLines = 2 };
-        Tint(name, Label.TextColorProperty, "#30394D", "#F3EFF8", _pal.Themed ? null : _pal.Primary);
-        var stack = new VerticalStackLayout { Spacing = compact ? 2 : 4, VerticalOptions = LayoutOptions.Start, Padding = new Thickness(0, 2), Children = { badge, name } };
-        SemanticProperties.SetDescription(stack, item.Title);
+        // The tile surface is theme-based, so its label is theme-based too (readable on any wallpaper).
+        Tint(name, Label.TextColorProperty, "#30394D", "#F3EFF8", null);
+        var stack = new VerticalStackLayout { Spacing = compact ? 3 : 5, VerticalOptions = LayoutOptions.Center, HorizontalOptions = LayoutOptions.Fill, Padding = new Thickness(4, 7), HeightRequest = compact ? 76 : 82, Children = { badge, name } };
+        var tile = new Border { StrokeThickness = _quickEdit ? 1 : 0, Stroke = ThemePalette.IsDark ? Color.FromArgb("#333333") : Color.FromArgb("#E0E0E0"),
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 15 },
+            BackgroundColor = Colors.Transparent, Padding = 0, Content = stack };
+        SemanticProperties.SetDescription(tile, item.Title);
         var tap = new TapGestureRecognizer();
         tap.Tapped += async (_, _) => { if (_quickEdit) await EditShortcut(item); else Navigate(item.Id); };
-        stack.GestureRecognizers.Add(tap);
+        tile.GestureRecognizers.Add(tap);
         var cell = new Grid { VerticalOptions = LayoutOptions.Start };
-        cell.Add(stack);
+        cell.Add(tile);
         if (_quickEdit)
         {
             var controls = new VerticalStackLayout
@@ -2117,18 +1936,25 @@ public partial class BrowserPage : ContentPage
             controls.Children.Add(down);
             cell.Add(controls);
 
-            var remove = new IconButton("close", 12, 24, Colors.White, background: Color.FromArgb("#E5484D"))
+            var remove = new Border
             {
-                HorizontalOptions = LayoutOptions.End,
-                VerticalOptions = LayoutOptions.Start
+                WidthRequest = 26, HeightRequest = 26, StrokeThickness = 2, Stroke = Colors.White,
+                StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 13 },
+                BackgroundColor = Color.FromArgb("#E5484D"),
+                HorizontalOptions = LayoutOptions.End, VerticalOptions = LayoutOptions.Start,
+                Margin = new Thickness(0, 1, 1, 0),
+                Content = new Label { Text = "✕", TextColor = Colors.White, FontSize = 13, FontAttributes = FontAttributes.Bold, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center }
             };
-            remove.Clicked += (_, _) =>
+            SemanticProperties.SetDescription(remove, "Remove " + item.Title);
+            var removeTap = new TapGestureRecognizer();
+            removeTap.Tapped += (_, _) =>
             {
                 var current = QuickAccess.Load();
                 current.RemoveAll(x => x.Id == item.Id);
                 QuickAccess.Save(current);
                 BuildQuickAccess();
             };
+            remove.GestureRecognizers.Add(removeTap);
             cell.Add(remove);
         }
         return cell;
@@ -2147,12 +1973,24 @@ public partial class BrowserPage : ContentPage
 
     View AddShortcutTile()
     {
-        var add = new Button { Text = "＋  Add shortcut", CornerRadius = 15, HeightRequest = 46, WidthRequest = 190, HorizontalOptions = LayoutOptions.Center, FontSize = 14, FontAttributes = FontAttributes.Bold, BackgroundColor = Colors.Transparent, BorderWidth = 1 };
-        var forced = _pal.Themed ? (Color?)null : _pal.Accent;
-        Tint(add, Button.TextColorProperty, "#596FE0", "#B2B9FF", forced);
-        Tint(add, Button.BorderColorProperty, "#C9D2F5", "#4A4D78", forced);
-        add.Clicked += async (_, _) => await EditShortcut(null);
-        return add;
+        var plus = new Label { Text = "+", FontSize = 24, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
+        Tint(plus, Label.TextColorProperty, "#6B7280", "#9AA3B2", null);
+        var badge = new Border
+        {
+            WidthRequest = 46, HeightRequest = 46, HorizontalOptions = LayoutOptions.Center, StrokeThickness = 1.2,
+            StrokeDashArray = new DoubleCollection { 4, 3 },
+            Stroke = ThemePalette.IsDark ? Color.FromArgb("#4B5563") : Color.FromArgb("#B8C2D0"),
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 13 },
+            BackgroundColor = Colors.Transparent, Content = plus
+        };
+        var name = new Label { Text = "Add", FontSize = 11, HorizontalTextAlignment = TextAlignment.Center, HorizontalOptions = LayoutOptions.Fill };
+        Tint(name, Label.TextColorProperty, "#30394D", "#E5E7EB", null);
+        var stack = new VerticalStackLayout { Spacing = 5, Padding = new Thickness(4, 7), Children = { badge, name } };
+        SemanticProperties.SetDescription(stack, "Add shortcut");
+        var tap = new TapGestureRecognizer();
+        tap.Tapped += async (_, _) => await EditShortcut(null);
+        stack.GestureRecognizers.Add(tap);
+        return stack;
     }
 
     async Task EditShortcut(FeedItem? existing)
@@ -2193,29 +2031,70 @@ public partial class BrowserPage : ContentPage
     int _scrollAccum;
     int _chromeVersion;
 
+    // Reload that understands a failed page: loads the real URL again instead of the local error page.
+    void ReloadPage(Android.Webkit.WebView wv)
+    {
+        var tab = _tabs.FirstOrDefault(t => ReferenceEquals(t.View.Handler?.PlatformView, wv));
+        if (tab?.Sniffer is { } sn && sn.TryReloadFailed(wv)) return;
+        wv.Reload();
+    }
+
+    void ReloadCurrent() { if (Plat != null) ReloadPage(Plat); }
+
+    // When the connection comes back, a page that failed to load retries on its own.
+    void OnConnectivityRestored(object? s, ConnectivityChangedEventArgs e)
+    {
+        if (e.NetworkAccess != NetworkAccess.Internet) return;
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            var wv = Plat;
+            var tab = wv == null ? null : _tabs.FirstOrDefault(t => ReferenceEquals(t.View.Handler?.PlatformView, wv));
+            if (wv != null && tab?.Sniffer is { } sn) sn.TryReloadFailed(wv);
+        });
+    }
+
     void OnPageScrolled(Android.Webkit.WebView source, int y, int oldY)
     {
-        if (!ReferenceEquals(source, Plat) || Url.IsFocused || _inPip || Start.IsVisible) return;
+        if (!ReferenceEquals(source, Plat) || Url.IsFocused || Start.IsVisible) return;
         if (y < 48) { _scrollAccum = 0; ApplyChrome(true, true); return; }
+        // Hiding/showing the bars resizes the page, and the resize itself produces scroll events.
+        // Reacting to those made the bars flip on and off while the finger stayed down (the "jump").
+        // So scroll events are ignored for a short settling time after every change.
+        if (DateTime.UtcNow < _chromeLockUntil) { _scrollAccum = 0; return; }
         var dy = y - oldY;
         if (dy == 0) return;
         if (Math.Sign(dy) != Math.Sign(_scrollAccum)) _scrollAccum = 0;
         _scrollAccum += dy;
-        if (_scrollAccum > 70) { _scrollAccum = 0; ApplyChrome(false, false); }
-        else if (_scrollAccum < -70) { _scrollAccum = 0; ApplyChrome(TopBar.IsVisible, true); }
+        if (_scrollAccum > 140) { _scrollAccum = 0; ApplyChrome(false, false); }
+        else if (_scrollAccum < -90) { _scrollAccum = 0; ApplyChrome(TopBar.IsVisible, true); }
     }
+
+    DateTime _chromeLockUntil;
+
+    bool _homeBarActive;
 
     async void ApplyChrome(bool top, bool bottom)
     {
+        if (Start.IsVisible && !_homeBarActive) top = false;
         if (TopBar.IsVisible == top && BottomChrome.IsVisible == bottom) return;
         var version = ++_chromeVersion;
+        _chromeLockUntil = DateTime.UtcNow.AddMilliseconds(700);
         if ((TopBar.IsVisible && !top) || (BottomChrome.IsVisible && !bottom))
         {
-            await Task.WhenAll(TopBar.IsVisible && !top ? TopBar.FadeTo(0, 90) : Task.CompletedTask, BottomChrome.IsVisible && !bottom ? BottomChrome.FadeTo(0, 90) : Task.CompletedTask);
+            // Soft fade out, then remove from layout.
+            await Task.WhenAll(TopBar.IsVisible && !top ? TopBar.FadeTo(0, 180) : Task.CompletedTask, BottomChrome.IsVisible && !bottom ? BottomChrome.FadeTo(0, 180) : Task.CompletedTask);
             if (version != _chromeVersion) return;
+            _chromeLockUntil = DateTime.UtcNow.AddMilliseconds(700);
         }
+        var showTop = top && !TopBar.IsVisible; var showBottom = bottom && !BottomChrome.IsVisible;
+        if (showTop) TopBar.Opacity = 0;
+        if (showBottom) BottomChrome.Opacity = 0;
         TopBar.IsVisible = top; BottomChrome.IsVisible = bottom;
-        TopBar.Opacity = 1; BottomChrome.Opacity = 1;
+        if (!showTop) TopBar.Opacity = 1;
+        if (!showBottom) BottomChrome.Opacity = 1;
+        // Soft fade in.
+        if (showTop || showBottom)
+            await Task.WhenAll(showTop ? TopBar.FadeTo(1, 200) : Task.CompletedTask, showBottom ? BottomChrome.FadeTo(1, 200) : Task.CompletedTask);
     }
 
     string? _ytId;
@@ -2241,7 +2120,7 @@ public partial class BrowserPage : ContentPage
         await YtPlayerPage.Open(new List<Hit> { new Hit(id, string.IsNullOrWhiteSpace(title) ? "YouTube" : title, "", $"https://i.ytimg.com/vi/{id}/mqdefault.jpg", "") }, 0, (long)_ytPos);
     }
 
-    protected override void OnAppearing() { base.OnAppearing(); _switching = false; ApplyGradient(); ApplyStartPagePreferences(); if (Start.IsVisible) RefreshArticles(); }
+    protected override void OnAppearing() { base.OnAppearing(); _switching = false; ApplyGradient(); ApplyStartPagePreferences(); BuildHomeFeed(); HomeThemeBtn.Text = ThemePalette.IsDark ? "☀" : "☾"; RefreshHomeStats(); }
 
     protected override void OnDisappearing()
     {
@@ -2377,11 +2256,9 @@ public partial class BrowserPage : ContentPage
 
     public async void OnAppStopped()
     {
+        PrivacyStats.Flush();
         try { SaveTab(); } catch { }
-        // PiP transition callbacks can arrive after the MAUI Stopped event.
-        // Query Android's actual window state to avoid handing off/pausing the PiP video.
-        if (_pipReady || _inPip || Platform.CurrentActivity?.IsInPictureInPictureMode == true ||
-            _handoff || _playbackTab < 0 || _playbackTab >= _tabs.Count) return;
+        if (_handoff || _playbackTab < 0 || _playbackTab >= _tabs.Count) return;
         var tab = _tabs[_playbackTab];
         if (!tab.IsPlaying) return;
 
@@ -2451,7 +2328,7 @@ public partial class BrowserPage : ContentPage
         if (position >= 0) ResumeBrowserVideo(position);
     }
 
-    static string YtQualityLabel(int h) => h switch { <= 144 => "tiny", <= 240 => "small", <= 360 => "medium", <= 480 => "large", <= 720 => "hd720", <= 1080 => "hd1080", <= 1440 => "hd1440", _ => "hd2160" };
+    static string YtQualityLabel(int h) => h switch { <= 144 => "tiny", <= 240 => "small", <= 360 => "medium", <= 480 => "large", <= 720 => "hd720", <= 1080 => "hd1080", <= 1440 => "hd1440", <= 2160 => "hd2160", <= 2880 => "hd2880", _ => "highres" };
 
     static void ApplyYouTubeQuality(Android.Webkit.WebView w)
     {
@@ -2495,7 +2372,7 @@ public partial class BrowserPage : ContentPage
     void CheckYt(string u)
     {
         _scrollAccum = 0;
-        ApplyChrome(true, true);
+        if (DateTime.UtcNow >= _chromeLockUntil) ApplyChrome(true, true);
         string? id = null;
         if (Uri.TryCreate(u, UriKind.Absolute, out var uri) && (uri.Host.EndsWith("youtube.com") || uri.Host == "youtu.be"))
             id = YoutubeExplode.Videos.VideoId.TryParse(u)?.Value;
@@ -2550,18 +2427,28 @@ public partial class BrowserPage : ContentPage
     """;
 
     const string GenericScanJs = """
-    (function(){try{var out=[],seen={};
-    function add(u){try{u=String(u).replace(/\\u0026/g,'&').replace(/\\\//g,'/').replace(/&amp;/g,'&');
-    if(!/^https?:\/\//i.test(u)||u.length>2000||seen[u])return;
+    (function(){try{var out=[],seen={},qual={};
+    var QR=/(?:^|[^0-9])(2160|1440|1080|720|576|480|360|240|144)(?![0-9])/;
+    function res(v){var m=String(v||'').match(QR);return m?m[1]:''}
+    function add(u,q){try{u=String(u).replace(/\\u0026/g,'&').replace(/\\\//g,'/').replace(/&amp;/g,'&');
+    if(!/^https?:\/\//i.test(u)||u.length>2000)return;
     if(/\.(jpg|jpeg|png|webp|gif|avif|svg|css|js|vtt|srt|json)(\?|$)/i.test(u))return;
-    if(/thumb|sprite|preview|poster/i.test(u)&&!/\.(mp4|m3u8|webm|mov|m4a)/i.test(u))return;
-    seen[u]=1;out.push(u)}catch(e){}}
-    [].forEach.call(document.querySelectorAll('video,audio,source'),function(v){add(v.currentSrc||v.src||'')});
+    if(/thumb|sprite|preview|poster/i.test(u)&&!/\.(mp4|m3u8|mpd|webm|mov|m4a)/i.test(u))return;
+    if(q&&!qual[u])qual[u]=q;
+    if(seen[u])return;seen[u]=1;out.push(u)}catch(e){}}
+    [].forEach.call(document.querySelectorAll('video,audio,source'),function(v){var q=res(v.getAttribute('size'))||res(v.getAttribute('label'))||res(v.getAttribute('res'))||res(v.getAttribute('data-res'))||res(v.getAttribute('data-quality'));
+    if(v.getAttribute('src'))add(v.src,q);add(v.currentSrc||'')});
     [].forEach.call(document.querySelectorAll('meta[property="og:video"],meta[property="og:video:url"],meta[property="og:video:secure_url"],meta[name="twitter:player:stream"]'),function(m){add(m.content)});
     var t=document.documentElement.innerHTML.replace(/\\\//g,'/').replace(/\\u0026/g,'&').replace(/&amp;/g,'&');
-    var rx=/https?:\/\/[^"'\s<>\\]+?\.(?:mp4|m4a|webm|m3u8|mov)(?:\?[^"'\s<>\\]*)?/gi;var m;
+    var orx=/\{[^{}]{0,1500}\}/g,o,scanned=0;
+    while((o=orx.exec(t))&&scanned++<20000&&out.length<60){
+    var f=o[0].match(/["']?\b(?:file|src|url|videoUrl|video_url|link)["']?\s*:\s*["']([^"'\s]+\.(?:mp4|m4v|webm|mov|m3u8|mpd)(?:\?[^"'\s]*)?)["']/i);
+    if(!f)continue;
+    var q=o[0].match(/["']?\b(?:label|quality|res|resolution|height)["']?\s*:\s*["']?(?:[0-9]{3,4}x)?(2160|1440|1080|720|576|480|360|240|144)(?![0-9])/i);
+    if(q)try{add(new URL(f[1],location.href).href,q[1])}catch(e){}}
+    var rx=/https?:\/\/[^"'\s<>\\]+?\.(?:mp4|m4a|webm|m3u8|mpd|mov)(?:\?[^"'\s<>\\]*)?/gi;var m;
     while((m=rx.exec(t))&&out.length<60)add(m[0]);
-    return out.join('\n')}catch(e){return ''}})()
+    return out.map(function(u){return qual[u]?u+'\t'+qual[u]:u}).join('\n')}catch(e){return ''}})()
     """;
 
     async Task DlPick()
@@ -2576,7 +2463,7 @@ public partial class BrowserPage : ContentPage
                 var title = "YouTube video";
                 try { title = (await Task.Run(async () => await Yt.C.Videos.GetAsync(id))).Title; } catch { }
                 SetDlBusy(false);
-                await DownloadSheet.Show(id, title);
+                await DownloadSheet.Show(id, title, Plat?.Url ?? _tabs[_tab].Url, _tabs[_tab].IsIncognito);
                 return;
             }
             var page = Plat?.Url ?? "";
@@ -2629,6 +2516,7 @@ public partial class BrowserPage : ContentPage
 
         var urls = new List<string>();
         var pageItems = new List<FacebookMedia.Item>();
+        var labels = new Dictionary<string, int>(); // quality written on the page, by MediaKey
         if (Plat is Android.Webkit.WebView web)
         {
             var tcs = new TaskCompletionSource<string?>();
@@ -2637,29 +2525,69 @@ public partial class BrowserPage : ContentPage
             {
                 var decoded = FacebookMedia.DecodeJs(await tcs.Task);
                 if (facebook) pageItems = FacebookMedia.Extract(decoded);
-                else urls.AddRange(decoded.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+                else foreach (var line in decoded.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                {
+                    var part = line.Split('\t');
+                    urls.Add(part[0]);
+                    if (part.Length > 1 && int.TryParse(part[1], out var height)) labels[MediaKey(part[0])] = height;
+                }
             }
             web.EvaluateJavascript(RestoreVolumeJs, null);
         }
         foreach (var it in pageItems) { urls.Add(it.Url); if (it.AudioUrl != null) urls.Add(it.AudioUrl); }
-        urls.AddRange(_found.Where(IsDirectVideoUrl));
+        urls.AddRange(_found.Where(u => IsDirectVideoUrl(u) || Dash.IsMpd(u)));
 
-        static bool IsPlaylist(string u) => u.Contains(".m3u8", StringComparison.OrdinalIgnoreCase);
+        static bool IsPlaylist(string u) => u.Contains(".m3u8", StringComparison.OrdinalIgnoreCase) || Dash.IsMpd(u);
         var unique = urls.Select(FacebookMedia.Normalize)
             .Where(u => Uri.TryCreate(u, UriKind.Absolute, out var uu) && (uu.Scheme == "http" || uu.Scheme == "https")
-                        && !u.Contains("thumbnail", StringComparison.OrdinalIgnoreCase) && !u.Contains("sprite", StringComparison.OrdinalIgnoreCase))
-            .GroupBy(MediaKey).Select(g => g.First()).Take(interactive ? 16 : 10).ToList();
+                        && !u.Contains("thumbnail", StringComparison.OrdinalIgnoreCase) && !u.Contains("sprite", StringComparison.OrdinalIgnoreCase)
+                        && !u.Contains("i.vimeocdn.com/", StringComparison.OrdinalIgnoreCase)           // pictures
+                        && !u.Contains("player.vimeo.com/video/", StringComparison.OrdinalIgnoreCase))  // HTML player page
+            .GroupBy(MediaKey).Select(g => g.First()).Take(interactive ? 32 : 20).ToList();
 
         var inspected = await Task.WhenAll(unique.Where(u => !IsPlaylist(u)).Select(async u => (Url: u, Info: await Mp4Info.InspectAsync(u, refr))));
+        // Page label first; else a "720p"-style mark in the file path.
+        int Hint(string u) => labels.TryGetValue(MediaKey(u), out var h) ? h
+            : Uri.TryCreate(u, UriKind.Absolute, out var p) && System.Text.RegularExpressions.Regex.Match(p.AbsolutePath, @"(?<![A-Za-z0-9])(2160|1440|1080|720|480|360|240|144)[pP](?![A-Za-z0-9])") is { Success: true } m ? int.Parse(m.Groups[1].Value) : 0;
         var cands = inspected.Where(x => x.Info != null)
-            .Select(x => new FacebookMedia.Cand(x.Url, x.Info!.Video, x.Info.Audio, x.Info.Height, x.Info.TotalBytes)).ToList();
+            .Select(x => new FacebookMedia.Cand(x.Url, x.Info!.Video, x.Info.Audio, x.Info.Height > 0 ? x.Info.Height : Hint(x.Url), x.Info.TotalBytes)).ToList();
         var items = cands.Any(c => c.Video || c.Audio) ? FacebookMedia.BuildFromInspected(cands) : new List<FacebookMedia.Item>();
         var readable = new HashSet<string>(cands.Select(c => c.Url));
+        // HLS: a master playlist becomes one option per resolution (instead of one "Stream" entry).
+        var hlsInfos = new Dictionary<FacebookMedia.Item, MediaProbe.Info>();
+        // Sites with a public player/metadata endpoint (Vimeo, Dailymotion): every listed resolution.
+        if (SiteExtractors.Matches(page) && await SiteExtractors.ExtractAsync(page) is { } site)
+            foreach (var (item, info) in site.Options) { items.Insert(0, item); hlsInfos[item] = info; }
+        // A master's own variant and audio playlists are also seen by the sniffer: do not list them again.
+        var listed = new HashSet<string>();
+        var single = new List<string>();
+        foreach (var u in unique.Where(IsPlaylist))
+        {
+            var opts = await MediaProbe.HlsOptionsAsync(u, refr);
+            if (opts.Count == 0) { if (!Dash.IsMpd(u)) single.Add(u); continue; }
+            foreach (var (item, info) in opts)
+            {
+                if (item.AudioUrl != null) listed.Add(item.AudioUrl);
+                if (listed.Add(item.Url)) { items.Add(item); hlsInfos[item] = info; }
+            }
+        }
+        foreach (var u in single.Where(u => !listed.Contains(u))) items.Add(new FacebookMedia.Item("Stream (HLS)", u, false));
+        // Files whose header could not be read are still listed when their quality is known.
+        var heights = items.Where(x => !x.AudioOnly).Select(QualityOf).ToHashSet();
         foreach (var u in unique)
         {
-            if (readable.Contains(u)) continue;
-            if (IsPlaylist(u)) items.Add(new FacebookMedia.Item("Stream (HLS)", u, false));
-            else if (u.Contains(".webm", StringComparison.OrdinalIgnoreCase) || u.Contains(".mkv", StringComparison.OrdinalIgnoreCase))
+            if (readable.Contains(u) || IsPlaylist(u)) continue;
+            var h = facebook ? 0 : Hint(u);
+            if (h > 0 && Uri.TryCreate(u, UriKind.Absolute, out var file))
+            {
+                var ext = System.IO.Path.GetExtension(file.AbsolutePath).ToLowerInvariant();
+                if (ext is ".mp4" or ".m4v" or ".mov" or ".webm" or ".mkv")
+                {
+                    if (heights.Add(h)) items.Add(new FacebookMedia.Item(ext is ".webm" or ".mkv" ? $"Video {h}p (WebM)" : (h >= 720 ? "HD " : "SD ") + h + "p", u, false));
+                    continue;
+                }
+            }
+            if (u.Contains(".webm", StringComparison.OrdinalIgnoreCase) || u.Contains(".mkv", StringComparison.OrdinalIgnoreCase))
                 items.Add(new FacebookMedia.Item("Video (WebM)", u, false));
         }
         var diag = $"{unique.Count} media addresses seen, {cands.Count} files readable";
@@ -2677,32 +2605,83 @@ public partial class BrowserPage : ContentPage
             }
         }
         if (items.Count == 0)
-            foreach (var u in unique.Take(4)) items.Add(new FacebookMedia.Item("Video file", u, false));
+            foreach (var u in unique.Where(u => !Dash.IsMpd(u)).Take(4)) items.Add(new FacebookMedia.Item("Video file", u, false));
 
-        var probed = await Task.WhenAll(items.Select(async x => (Item: x, Info: await MediaProbe.Probe(x.Url, refr))));
+        var probed = await Task.WhenAll(items.Select(async x => (Item: x, Info: hlsInfos.TryGetValue(x, out var known) ? known : await MediaProbe.Probe(x.Url, refr))));
         var usable = probed.Where(x => x.Info.Format != "HTML").ToList();
+
         return new DlOffer(page, usable.Select(x => x.Item).ToList(), usable.Select(x => x.Info).ToList(), DateTime.UtcNow, diag.Trim(' ', ';'));
     }
 
-    async Task ShowOffer(DlOffer offer)
+    static readonly string[] DirectMediaExt = { ".mp4", ".webm", ".mkv", ".m3u8", ".m4v", ".mov", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".wav" };
+
+    public static bool LooksLikeDirectMedia(string url)
     {
-        var labels = offer.Items.Select((x, k) =>
-        {
-            var audio = x.AudioOnly || x.Kind.StartsWith("Audio only", StringComparison.Ordinal);
-            return (audio ? "🎧 " : "🎬 ") + x.Kind + " · " + (audio ? "M4A" : offer.Infos[k].Format) + " · " + offer.Infos[k].Size;
-        }).ToArray();
-        var i = await Sheet.Pick(this, "Download", labels);
-        if (i < 0) return;
-        StartDownload(offer.Items[i], offer.Page);
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || (u.Scheme != "http" && u.Scheme != "https")) return false;
+        var path = u.AbsolutePath.ToLowerInvariant();
+        return DirectMediaExt.Any(e => path.EndsWith(e, StringComparison.Ordinal));
     }
 
-    void StartDownload(FacebookMedia.Item pick, string page)
+    // Shared direct media URL: probe it and show the download picker. Never uses the current
+    // tab's cookies/incognito state; the link came from outside the app.
+    public async Task OfferSharedMedia(string url)
     {
+        try
+        {
+            var info = await MediaProbe.Probe(url, url);
+            if (info.Format == "HTML") { await OpenExternal(url, false); return; }
+            var audio = info.Format is "MP3" or "M4A" or "AAC" or "OGG" or "OPUS" or "WAV";
+            var item = new FacebookMedia.Item(audio ? "Audio file" : "Video file", url, audio);
+            var label = (audio ? "🎧 " : "🎬 ") + item.Kind + " · " + info.Format + " · " + info.Size;
+            var i = await Sheet.Pick(this, info.Name, new[] { label });
+            if (i < 0) return;
+            StartDownload(item, url, false, info.Name);
+        }
+        catch (Exception ex) { AppToast.Show("Could not read this link: " + ex.Message, ToastKind.Warning); }
+    }
+
+    static int QualityOf(FacebookMedia.Item x)
+        => System.Text.RegularExpressions.Regex.Match(x.Kind, @"(\d{3,4})p") is { Success: true } m ? int.Parse(m.Groups[1].Value) : 0;
+
+    // Compact picker: the commonly used qualities first (1080/720/480/360), everything else under
+    // "More options". Short lists are shown in full.
+    async Task ShowOffer(DlOffer offer)
+    {
+        string Label(int k)
+        {
+            var x = offer.Items[k];
+            var audio = x.AudioOnly || x.Kind.StartsWith("Audio only", StringComparison.Ordinal);
+            return (audio ? "🎧 " : "🎬 ") + x.Kind + " · " + (audio ? "M4A" : offer.Infos[k].Format) + " · " + offer.Infos[k].Size;
+        }
+        var all = Enumerable.Range(0, offer.Items.Count).ToList();
+        var common = new[] { 1080, 720, 360 };
+        var primary = all.Where(k => common.Contains(QualityOf(offer.Items[k]))).Take(3).ToList();
+        foreach (var k in all) { if (primary.Count >= 3) break; if (!primary.Contains(k)) primary.Add(k); }
+        var rest = all.Where(k => !primary.Contains(k)).ToList();
+        var shown = rest.Count == 0 || all.Count <= 3 ? all : primary;
+        if (shown == all) rest = new List<int>();
+        var labels = shown.Select(Label).ToList();
+        if (rest.Count > 0) labels.Add("⋯ Show more (" + rest.Count + ")");
+        var i = await Sheet.Pick(this, "Download", labels);
+        if (i < 0) return;
+        if (i == shown.Count)
+        {
+            var j = await Sheet.Pick(this, "All formats", rest.Select(Label).ToList());
+            if (j < 0) return;
+            StartDownload(offer.Items[rest[j]], offer.Page);
+            return;
+        }
+        StartDownload(offer.Items[shown[i]], offer.Page);
+    }
+
+    void StartDownload(FacebookMedia.Item pick, string page, bool? privateOverride = null, string? titleOverride = null)
+    {
+        var priv = privateOverride ?? _tabs[_tab].IsIncognito;
         var facebook = FacebookMedia.IsFacebook(page);
         var refr = facebook ? "https://www.facebook.com/" : (_sn?.Page ?? page);
         var audioFromVideo = pick.Kind.StartsWith("Audio only (extracted)", StringComparison.Ordinal);
         var soundOnly = pick.AudioOnly || audioFromVideo;
-        var title = (Plat?.Title ?? _tabs[_tab].Title ?? "").Replace("| Facebook", "").Replace("- Facebook", "").Trim();
+        var title = titleOverride ?? (Plat?.Title ?? _tabs[_tab].Title ?? "").Replace("| Facebook", "").Replace("- Facebook", "").Trim();
         if (string.IsNullOrWhiteSpace(title) || title.Equals("Facebook", StringComparison.OrdinalIgnoreCase))
         {
             title = facebook ? "Facebook video" : "";
@@ -2712,19 +2691,22 @@ public partial class BrowserPage : ContentPage
                 if (string.IsNullOrWhiteSpace(title)) title = "video";
             }
         }
-        var suffix = soundOnly ? " (audio)" : pick.Kind.StartsWith("HD", StringComparison.Ordinal) ? " (HD)" : pick.Kind.StartsWith("SD", StringComparison.Ordinal) ? " (SD)" : "";
+        var q = QualityOf(pick);
+        var suffix = soundOnly ? " (audio)" : q > 0 ? $" ({q}p)" : pick.Kind.StartsWith("HD", StringComparison.Ordinal) ? " (HD)" : pick.Kind.StartsWith("SD", StringComparison.Ordinal) ? " (SD)" : "";
         var baseName = DownloadService.SafeFileName(title + suffix);
         var ctx = Platform.AppContext;
         var intent = new Intent(ctx, typeof(DownloadService));
         intent.PutExtra("url", pick.Url);
         if (pick.AudioUrl != null) intent.PutExtra("audio_url", pick.AudioUrl);
         intent.PutExtra("ref", refr);
-        intent.PutExtra("headers", BuildMediaHeaders(pick.Url, refr));
+        intent.PutExtra("headers", BuildMediaHeaders(pick.Url, refr, priv));
         intent.PutExtra("t", baseName);
         if (soundOnly) intent.PutExtra("fn", baseName + ".m4a");
         else if (pick.AudioUrl != null || pick.Kind.StartsWith("HD", StringComparison.Ordinal) || pick.Kind.StartsWith("SD", StringComparison.Ordinal))
             intent.PutExtra("fn", baseName + ".mp4");
         if (audioFromVideo) intent.PutExtra("extract_audio", true);
+        intent.PutExtra("incognito", priv);
+        intent.PutExtra("private_session_id", priv ? IncognitoProfile.CurrentSessionId : "");
         _ = Task.Run(async () =>
         {
             var started = await DownloadService.LaunchAsync(intent, baseName);
@@ -2732,15 +2714,20 @@ public partial class BrowserPage : ContentPage
         });
     }
 
-    string BuildMediaHeaders(string url, string referer)
+    string BuildMediaHeaders(string url, string referer, bool isPrivate)
     {
         var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        try
+        // The default CookieManager belongs to the regular WebView profile. Never attach
+        // its cookies to a private-tab download; that would cross the profile boundary.
+        if (!isPrivate)
         {
-            var cookies = Android.Webkit.CookieManager.Instance?.GetCookie(url);
-            if (!string.IsNullOrWhiteSpace(cookies)) headers["Cookie"] = cookies;
+            try
+            {
+                var cookies = Android.Webkit.CookieManager.Instance?.GetCookie(url);
+                if (!string.IsNullOrWhiteSpace(cookies)) headers["Cookie"] = cookies;
+            }
+            catch { }
         }
-        catch { }
         try
         {
             if (Plat?.Settings?.UserAgentString is string ua && !string.IsNullOrWhiteSpace(ua)) headers["User-Agent"] = ua;
@@ -2767,14 +2754,12 @@ public partial class BrowserPage : ContentPage
         var dark = ThemePalette.IsDark;
         TopBar.Background = new SolidColorBrush(incognito ? Color.FromArgb("#382454") : StartChromeColor());
         ApplyTopBarContrast(incognito ? Color.FromArgb("#382454") : CustomBackground());
-        TabBtn.Text = incognito ? $"🕶{_tabs.Count}" : $"⧉{_tabs.Count}";
+        TabBtn.Text = incognito ? $"🕶{ModeTabCount()}" : $"⧉{ModeTabCount()}";
 
-        StartTitle.Text = incognito ? "Private tabs" : "What are you looking for?";
-        StartSub.Text = incognito
-            ? "This tab does not save history or cache. Your regular tabs remain open."
-            : "Search above or open a website directly";
+        StartTitle.IsVisible = StartSub.IsVisible = incognito;
+        StartTitle.Text = "Private tabs";
+        StartSub.Text = "This tab does not save history or cache. Your regular tabs remain open.";
         StartLinks.IsVisible = !incognito;
-        ArticlesCard.IsVisible = !incognito && _articles.Count > 0 && ArticleFeed.Enabled;
         ApplyStartPagePreferences();
     }
 
@@ -2804,22 +2789,6 @@ public partial class BrowserPage : ContentPage
                 tab.AutoPlayAppliedValue = enabled;
             }
         }));
-    }
-
-    Task OnStar()
-    {
-        var url = ActiveUrl();
-        if (url == null) { AppToast.Show("Open a website first, then bookmark it.", ToastKind.Warning); return Task.CompletedTask; }
-        if (Store.Load("bm").Any(x => string.Equals(x.Id, url, StringComparison.OrdinalIgnoreCase)))
-        {
-            AppToast.Show("Already in your bookmarks.", ToastKind.Info);
-            return Task.CompletedTask;
-        }
-        var host = ActiveHost() ?? "";
-        var title = ActiveTitle();
-        Store.Add("bm", new FeedItem(url, string.IsNullOrWhiteSpace(title) || title == "New tab" ? host : title, host, "", default), 500);
-        AppToast.Show("Bookmark added.", ToastKind.Success);
-        return Task.CompletedTask;
     }
 
     public Task ShowBookmarks()
@@ -2945,7 +2914,7 @@ public partial class BrowserPage : ContentPage
         AdBlock.SetSite(host, enabled);
         AppToast.Show(enabled ? $"Ad blocker on for {AdBlock.SiteKey(host)}" : $"Ad blocker off for {AdBlock.SiteKey(host)}", enabled ? ToastKind.Success : ToastKind.Info);
 
-        if (string.Equals(ActiveHost() is { } now ? AdBlock.SiteKey(now) : null, AdBlock.SiteKey(host), StringComparison.OrdinalIgnoreCase)) Plat?.Reload();
+        if (string.Equals(ActiveHost() is { } now ? AdBlock.SiteKey(now) : null, AdBlock.SiteKey(host), StringComparison.OrdinalIgnoreCase)) ReloadCurrent();
     }
 
     async Task OnShield()
@@ -2999,7 +2968,6 @@ class BlockChrome : WebChromeClient
 
     static Android.Views.View? _custom;
     static ICustomViewCallback? _customCallback;
-    public static bool IsFullscreen => _custom != null;
 
     public override void OnShowCustomView(Android.Views.View? view, ICustomViewCallback? callback)
     {
@@ -3190,8 +3158,9 @@ class DlListener : Java.Lang.Object, IDownloadListener
 
     readonly Func<Android.Webkit.WebView?> _view;
     readonly Func<string> _page;
+    readonly Func<bool> _incognito;
 
-    public DlListener(Func<Android.Webkit.WebView?> view, Func<string> page) { _view = view; _page = page; }
+    public DlListener(Func<Android.Webkit.WebView?> view, Func<string> page, Func<bool> incognito) { _view = view; _page = page; _incognito = incognito; }
 
     public void OnDownloadStart(string? url, string? userAgent, string? contentDisposition, string? mimetype, long contentLength)
     {
@@ -3229,8 +3198,11 @@ class DlListener : Java.Lang.Object, IDownloadListener
             AppToast.Show("Open the browser before starting a download.", ToastKind.Warning);
             return false;
         }
+        var privateNotice = _incognito()
+            ? "\n\nPrivate browsing: the downloaded file will still be saved on this device and may be visible outside SurfPlay."
+            : "";
         return await PremiumDialog.ConfirmAsync(host, "Download this file?",
-            $"{fileName}\n{type} · {size}\nFrom: {hostText}", "Download", "Cancel");
+            $"{fileName}\n{type} · {size}\nFrom: {hostText}{privateNotice}", "Download", "Cancel");
     }
 
     static string FormatSize(long bytes)
@@ -3264,11 +3236,11 @@ class DlListener : Java.Lang.Object, IDownloadListener
         {
             var view = _view();
             if (view == null) return;
-            BlobBridge.Request(view, url, fileName, mime);
+            BlobBridge.Request(view, url, fileName, mime, _incognito(), _incognito() ? IncognitoProfile.CurrentSessionId : "");
             AppToast.Banner("Download started", fileName, ToastKind.Success, () => _ = NavigationService.OpenDownloads());
             return;
         }
-        if (isData) { SaveDataUrl(url, fileName); return; }
+        if (isData) { SaveDataUrl(url, fileName, _incognito(), _incognito() ? IncognitoProfile.CurrentSessionId : ""); return; }
 
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
         {
@@ -3279,7 +3251,10 @@ class DlListener : Java.Lang.Object, IDownloadListener
         var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (!string.IsNullOrWhiteSpace(userAgent)) headers["User-Agent"] = userAgent;
 
-        try { var cookie = Android.Webkit.CookieManager.Instance?.GetCookie(url); if (!string.IsNullOrWhiteSpace(cookie)) headers["Cookie"] = cookie; } catch { }
+        if (!_incognito())
+        {
+            try { var cookie = Android.Webkit.CookieManager.Instance?.GetCookie(url); if (!string.IsNullOrWhiteSpace(cookie)) headers["Cookie"] = cookie; } catch { }
+        }
 
         var referer = RefererFor(uri, _page());
         if (referer != null) headers["Referer"] = referer;
@@ -3290,6 +3265,8 @@ class DlListener : Java.Lang.Object, IDownloadListener
         i.PutExtra("headers", System.Text.Json.JsonSerializer.Serialize(headers));
         i.PutExtra("t", System.IO.Path.GetFileNameWithoutExtension(fileName));
         i.PutExtra("fn", fileName);
+        i.PutExtra("incognito", _incognito());
+        i.PutExtra("private_session_id", _incognito() ? IncognitoProfile.CurrentSessionId : "");
         var started = await DownloadService.LaunchAsync(i, fileName);
         if (!started) AppToast.Show("Download was not started. Check the download permission and try again.", ToastKind.Warning);
         else AppToast.Banner("Download started", fileName, ToastKind.Success, () => _ = NavigationService.OpenDownloads());
@@ -3328,7 +3305,7 @@ class DlListener : Java.Lang.Object, IDownloadListener
         return name;
     }
 
-    static void SaveDataUrl(string url, string fileName)
+    static void SaveDataUrl(string url, string fileName, bool isPrivate, string privateSessionId)
     {
         if (url.Length > MaxDataUrlChars) { AppToast.Show("This file is too large to save from the page. Use a download link instead.", ToastKind.Warning); return; }
         var comma = url.IndexOf(',');
@@ -3346,7 +3323,7 @@ class DlListener : Java.Lang.Object, IDownloadListener
         }
         var path = System.IO.Path.Combine(DownloadService.BlobCacheDir, Guid.NewGuid().ToString("N") + ".part");
         File.WriteAllBytes(path, data);
-        BlobBridge.Hand(path, fileName, mime);
+        BlobBridge.Hand(path, fileName, mime, isPrivate, privateSessionId);
         AppToast.Banner("Download started", fileName, ToastKind.Success, () => _ = NavigationService.OpenDownloads());
     }
 }
@@ -3359,7 +3336,10 @@ sealed class BlobBridge : Java.Lang.Object
 
     sealed class Transfer
     {
-        public string Path = "", FileName = "", Mime = "";
+        public string Path = "", FileName = "", Mime = "", Origin = "";
+        public Android.Webkit.WebView? View;
+        public bool IsPrivate;
+        public string PrivateSessionId = "";
         public FileStream? Out;
         public long Expected = -1, Written;
         public long Deadline;
@@ -3390,13 +3370,19 @@ sealed class BlobBridge : Java.Lang.Object
     })(__URL__, __TOKEN__);
     """;
 
-    public static void Request(Android.Webkit.WebView view, string blobUrl, string fileName, string mime)
+    public static void Request(Android.Webkit.WebView view, string blobUrl, string fileName, string mime, bool isPrivate, string privateSessionId)
     {
-        if (!blobUrl.StartsWith("blob:", StringComparison.OrdinalIgnoreCase) || blobUrl.Length > 2048) return;
+        if (!blobUrl.StartsWith("blob:", StringComparison.OrdinalIgnoreCase) || blobUrl.Length > 2048 ||
+            !BridgeSecurity.IsAllowedPage(view.Url) || !BridgeSecurity.TryGetOrigin(view.Url, out var pageOrigin) ||
+            !BridgeSecurity.TryGetOrigin(blobUrl[5..], out var blobOrigin) || !string.Equals(pageOrigin, blobOrigin, StringComparison.Ordinal))
+        {
+            AppToast.Show("This page's temporary file cannot be accessed safely.", ToastKind.Warning);
+            return;
+        }
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
         var t = new Transfer
         {
-            FileName = fileName, Mime = mime,
+            FileName = fileName, Mime = mime, View = view, Origin = pageOrigin, IsPrivate = isPrivate, PrivateSessionId = privateSessionId,
             Path = System.IO.Path.Combine(DownloadService.BlobCacheDir, token + ".part"),
             Deadline = System.Environment.TickCount64 + 15 * 60 * 1000
         };
@@ -3411,7 +3397,10 @@ sealed class BlobBridge : Java.Lang.Object
     static Transfer? Find(string? token)
     {
         if (string.IsNullOrEmpty(token) || !Active.TryGetValue(token, out var t)) return null;
-        if (System.Environment.TickCount64 > t.Deadline) { Abort(token, null); return null; }
+        if (System.Environment.TickCount64 > t.Deadline || t.View == null ||
+            !BridgeSecurity.TryGetOrigin(t.View.Url, out var currentOrigin) ||
+            !string.Equals(currentOrigin, t.Origin, StringComparison.Ordinal))
+        { Abort(token, "The page changed before the download finished. Try again."); return null; }
         return t;
     }
 
@@ -3472,7 +3461,7 @@ sealed class BlobBridge : Java.Lang.Object
         }
         catch { Abort(token!, "Could not save the download."); return; }
         Active.TryRemove(token!, out _);
-        Hand(t.Path, t.FileName, t.Mime);
+        Hand(t.Path, t.FileName, t.Mime, t.IsPrivate, t.PrivateSessionId);
     }
 
     [JavascriptInterface, Export("fail")]
@@ -3481,9 +3470,11 @@ sealed class BlobBridge : Java.Lang.Object
         if (Find(token) != null) Abort(token!, "Could not read this download from the page.");
     }
 
-    internal static void Hand(string path, string fileName, string mime)
+    internal static void Hand(string path, string fileName, string mime, bool isPrivate = false, string privateSessionId = "")
     {
         var i = new Intent(Platform.AppContext, typeof(DownloadService));
+        i.PutExtra("incognito", isPrivate);
+        i.PutExtra("private_session_id", privateSessionId);
         i.PutExtra("local", path);
         i.PutExtra("fn", fileName);
         i.PutExtra("mime", string.IsNullOrEmpty(mime) ? "application/octet-stream" : mime);
@@ -3499,6 +3490,20 @@ sealed class BlobBridge : Java.Lang.Object
 
 class Sniffer : WebViewClient
 {
+    // A failed page is replaced by a local error page (LoadDataWithBaseURL). WebView.Reload() would
+    // only reload that local page, so the real URL is remembered and loaded again instead.
+    string? _failedUrl;
+    bool _errorLoadPending;
+
+    public bool TryReloadFailed(Android.Webkit.WebView view)
+    {
+        var failed = _failedUrl;
+        if (string.IsNullOrEmpty(failed) || !string.Equals(view.Url, failed, StringComparison.Ordinal)) return false;
+        _failedUrl = null;
+        view.LoadUrl(failed);
+        return true;
+    }
+
     public string BridgeToken { get; }
     public Sniffer(string bridgeToken) => BridgeToken = bridgeToken;
     public Action<string>? Found;
@@ -3544,6 +3549,7 @@ class Sniffer : WebViewClient
     public long TabBlockedAds;
 
     static string Root(string h) { var p = h.Split('.'); return p.Length <= 2 ? h : string.Join('.', p[^2..]); }
+
 
     const string VisJs = "(function(){try{Object.defineProperty(document,'hidden',{get:function(){return false}});Object.defineProperty(document,'visibilityState',{get:function(){return 'visible'}});document.addEventListener('visibilitychange',function(e){e.stopImmediatePropagation()},true);window.addEventListener('blur',function(e){e.stopImmediatePropagation()},true);}catch(e){}})();";
 
@@ -3600,13 +3606,17 @@ class Sniffer : WebViewClient
             "<style>body{font-family:sans-serif;margin:0;padding:48px 24px;text-align:center;background:#fff;color:#22202a}" +
             "@media(prefers-color-scheme:dark){body{background:#17151f;color:#f3eff8}}p{color:#7d8494;line-height:1.5}</style></head>" +
             "<body><h2>Can’t open " + host + "</h2><p>" + detail + "</p><p>Check your connection, then pull down to reload.</p></body></html>";
+        _failedUrl = url;
+        _errorLoadPending = true;
         view.LoadDataWithBaseURL(url, html, "text/html", "utf-8", url);
     }
 
     public override void OnPageFinished(Android.Webkit.WebView? view, string? url)
     {
         base.OnPageFinished(view, url);
-        if (url != null && url.Contains("youtube.com")) view?.EvaluateJavascript(VisJs, null);
+        if (_errorLoadPending) _errorLoadPending = false;   // this finish is the error page itself
+        else _failedUrl = null;                              // a real page loaded: nothing to retry
+        if (url != null && url.Contains("youtube.com")) { view?.EvaluateJavascript(VisJs, null); }
         var host = Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host : "";
         if (AdBlock.Active(host))
         {
@@ -3735,7 +3745,11 @@ class Sniffer : WebViewClient
         {
             bool shouldBlock, isTracker;
             if (_decisionVersion != AdBlock.Version) { _decisions.Clear(); _decisionVersion = AdBlock.Version; }
-            var cacheKey = PageHost + "\n" + u;
+            var adRequestHeaders = request.RequestHeaders;
+            var adPath = uri?.Path?.ToLowerInvariant() ?? "";
+            var resourceKind = GetResourceKind(uri, adPath, adRequestHeaders);
+            // Filter outcomes depend on the full document URL and resource type, not only the host.
+            var cacheKey = (Page ?? PageHost) + "\n" + resourceKind + "\n" + u;
             if (_decisions.TryGetValue(cacheKey, out var cachedDecision))
             {
                 shouldBlock = cachedDecision != 0;
@@ -3746,8 +3760,6 @@ class Sniffer : WebViewClient
                 var host = uri?.Host ?? "";
 
                 var siteAllowed = AdBlock.IsSiteRequestAllowed(PageHost, host);
-                var adPath = uri?.Path?.ToLowerInvariant() ?? "";
-                var adRequestHeaders = request.RequestHeaders;
                 var fetchDest = adRequestHeaders != null && adRequestHeaders.TryGetValue("Sec-Fetch-Dest", out var destValue) ? destValue ?? "" : "";
                 var acceptHeader = adRequestHeaders != null && adRequestHeaders.TryGetValue("Accept", out var adAcceptValue) ? adAcceptValue ?? "" : "";
                 var mediaRequest = Media.Any(x => adPath.EndsWith(x, StringComparison.OrdinalIgnoreCase)) ||
@@ -3759,9 +3771,8 @@ class Sniffer : WebViewClient
                 var thirdParty = AdBlock.IsThirdParty(PageHost, host);
                 var downloadShaped = AdBlock.LooksLikeDownload(adPath);
                 var fileHost = AdBlock.IsFileHost(host);
-                var resourceKind = GetResourceKind(uri, adPath, adRequestHeaders);
                 FilterRuleEngine.FilterMatch? filterDecision = (!downloadShaped && !fileHost)
-                    ? AdBlock.EvaluateRequest(Page, u, resourceKind)
+                    ? AdBlock.EvaluateRequest(Page ?? string.Empty, u, resourceKind)
                     : null;
                 var hostBlocked = thirdParty && AdBlock.IsBlocked(host);
                 var adMatch = thirdParty && (HostIn(host, AdDomains) || HostHasWord(host) || adPath.Contains("adsbygoogle", StringComparison.Ordinal));
@@ -3777,6 +3788,7 @@ class Sniffer : WebViewClient
             {
                 System.Threading.Interlocked.Increment(ref BlockedRequests);
                 System.Threading.Interlocked.Increment(ref TabBlockedRequests);
+                PrivacyStats.Add();
                 if (isTracker)
                 {
                     System.Threading.Interlocked.Increment(ref BlockedTrackers);

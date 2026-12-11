@@ -7,8 +7,7 @@ public static class QualityPolicy
     public const string WifiModeKey = "quality_wifi_mode";
     public const string WifiAutoKey = "quality_wifi_auto_enabled";
     public const string WifiMaxKey = "quality_wifi_max";
-    static readonly int[] Resolutions = { 144, 240, 360, 480, 720, 1080 };
-    public static int AutoFloorHeight => Normalize(Preferences.Get("quality_wifi_auto_floor", 240));
+    static readonly int[] Resolutions = { 144, 240, 360, 480, 720, 1080, 1440, 2160, 2880, 4320 };
     public static int AutoCooldownSeconds => 25;
     public static int ChooseAdaptiveHeight(IEnumerable<int> available, int current, long bufferedMs, int playbackState)
     {

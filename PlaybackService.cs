@@ -18,7 +18,6 @@ public class PlaybackService : MediaSessionService
     const int WifiMaxBufferMs = 60000;
     const int MobileMinBufferMs = 15000;
     const int MobileMaxBufferMs = 40000;
-    public const int MinBufferMs = WifiMinBufferMs;
     public static int TargetBufferMs => NetworkManager.IsWifi ? WifiMinBufferMs : MobileMinBufferMs;
     public static bool VideoOn = true;
     public static bool AppVisible = true;
@@ -179,11 +178,9 @@ public class PlaybackService : MediaSessionService
 
     public override void OnTaskRemoved(Android.Content.Intent? rootIntent)
     {
-        ReleaseWake();
-        try { Player?.Stop(); Player?.ClearMediaItems(); } catch { }
-        BackgroundPlayer.ResetForServiceShutdown();
-        PlaybackState.Set(PlayState.Stopped, "task-removed");
-        StopSelf();
+        // MediaSessionService keeps an actively playing session alive after the task is removed.
+        // Its default handling stops the service when playback is no longer active.
+        base.OnTaskRemoved(rootIntent);
     }
 
     public override void OnDestroy()

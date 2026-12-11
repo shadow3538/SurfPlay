@@ -5,35 +5,35 @@ using Android.OS;
 
 namespace SurfPlay;
 
-[Activity(Theme = "@style/Maui.SplashTheme", MainLauncher = true, LaunchMode = LaunchMode.SingleTask, SupportsPictureInPicture = true,
+[Activity(Theme = "@style/Maui.SplashTheme", MainLauncher = true, LaunchMode = LaunchMode.SingleTask,
     ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode |
     ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.Density)]
-[IntentFilter(new[] { Intent.ActionSend }, Categories = new[] { Intent.CategoryDefault }, DataMimeType = "text/plain")]
 [IntentFilter(new[] { "android.intent.action.PROCESS_TEXT" }, Categories = new[] { Intent.CategoryDefault }, DataMimeType = "text/plain")]
 [IntentFilter(new[] { Intent.ActionView }, Categories = new[] { Intent.CategoryDefault, Intent.CategoryBrowsable }, DataScheme = "http")]
 [IntentFilter(new[] { Intent.ActionView }, Categories = new[] { Intent.CategoryDefault, Intent.CategoryBrowsable }, DataScheme = "https")]
 public class MainActivity : MauiAppCompatActivity
 {
-    public override void OnPictureInPictureModeChanged(bool isInPictureInPictureMode, Android.Content.Res.Configuration? newConfig)
+    // Resolve the saved theme before the first frame so a dark theme never flashes white.
+    // Preference "theme": 1 = Light, 2 = Dark, otherwise follow the system.
+    string StartupBackground()
     {
-        base.OnPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
-        if (YtPlayerPage.IsCurrentPipTarget)
-            YtPlayerPage.OnPipChanged(isInPictureInPictureMode);
-        else if (App.BrowserPage?.IsPipSessionReady == true)
-            App.BrowserPage.OnPipChanged(isInPictureInPictureMode);
-    }
-
-    protected override void OnUserLeaveHint()
-    {
-        base.OnUserLeaveHint();
-
-        if (YtPlayerPage.TryEnterPipOnLeave()) return;
-        if (Build.VERSION.SdkInt < BuildVersionCodes.S) App.BrowserPage?.TryEnterPipOnLeave();
+        bool dark;
+        try
+        {
+            dark = Microsoft.Maui.Storage.Preferences.Get("theme", 0) switch
+            {
+                1 => false,
+                2 => true,
+                _ => (Resources?.Configuration?.UiMode & Android.Content.Res.UiMode.NightMask) == Android.Content.Res.UiMode.NightYes
+            };
+        }
+        catch { dark = false; }
+        return dark ? "#0B0D14" : "#F5F7FC";
     }
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
-        var bg = new Android.Graphics.Drawables.ColorDrawable(Android.Graphics.Color.ParseColor("#FFFFFF"));
+        var bg = new Android.Graphics.Drawables.ColorDrawable(Android.Graphics.Color.ParseColor(StartupBackground()));
         Window?.SetBackgroundDrawable(bg);
         base.OnCreate(savedInstanceState);
         Window?.SetBackgroundDrawable(bg);
@@ -86,7 +86,8 @@ public class MainActivity : MauiAppCompatActivity
 
     new static void Handle(Intent? i)
     {
-        foreach (var url in IntentLinkReader.Read(i)) IncomingLinks.Push(url);
+        var shared = i?.Action == Intent.ActionSend || i?.Action == Intent.ActionSendMultiple;
+        foreach (var url in IntentLinkReader.Read(i)) IncomingLinks.Push(url, shared);
         HandleNotificationTap(i);
     }
 

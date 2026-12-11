@@ -204,6 +204,9 @@ public static class BackgroundPlayer
             var item = BuildItem(id, audio.Url, title);
 
             _queuedForMediaId = null;
+            // PlayWhenReady survives Stop(). If it is still true here, Prepare() takes audio focus
+            // and the WebView video (the one being watched) gets paused by the system.
+            p.PlayWhenReady = false;
             p.Stop();
             p.SetMediaSource(CreateFactory().CreateMediaSource(item), Math.Max(0, posMs));
             PlayerManager.BeginBrowserSession("bg:" + id);
@@ -247,6 +250,7 @@ public static class BackgroundPlayer
             var item = new MediaItem.Builder().SetUri(url)!.SetMediaId(key)!.SetMediaMetadata(metadata)!.SetCustomCacheKey(VideoStreamCache.Key(key, "m"))!.Build();
             PlaybackService.BrowserMode = true;
             PlaybackService.Next = null; PlaybackService.Prev = null;
+            p.PlayWhenReady = false; // before Prepare(): see PrepareAsync
             p.RepeatMode = 0;
             _repeatOneVideoId = null;
             if (path.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase))
@@ -342,6 +346,7 @@ public static class BackgroundPlayer
     }
 
     static bool _proxy;
+    static float _proxyOriginalVolume = 1f;
 
     static AndroidX.Media3.Common.AudioAttributes ProxyAttributes() =>
         new AndroidX.Media3.Common.AudioAttributes.Builder().SetUsage(1)!.SetContentType(3)!.Build()!;
@@ -356,9 +361,10 @@ public static class BackgroundPlayer
             if (!id.StartsWith("bg:", StringComparison.Ordinal) && !id.StartsWith("bgweb:", StringComparison.Ordinal)) return;
             if (!_proxy)
             {
-                _proxy = true;
+                _proxyOriginalVolume = p.Volume;
                 p.SetAudioAttributes(ProxyAttributes(), false);
                 p.Volume = 0f;
+                _proxy = true;
             }
             if (p.PlayWhenReady != pagePlaying) p.PlayWhenReady = pagePlaying;
             if (pagePlaying && Math.Abs(p.CurrentPosition - pageMs) > 3000) p.SeekTo(Math.Max(0, pageMs));
@@ -370,11 +376,13 @@ public static class BackgroundPlayer
     {
         if (!_proxy) return;
         _proxy = false;
+        var restoreVolume = Math.Clamp(_proxyOriginalVolume, 0f, 1f);
+        _proxyOriginalVolume = 1f;
         try
         {
             var p = PlaybackService.Player;
             if (p == null) return;
-            p.Volume = 1f;
+            p.Volume = restoreVolume;
             p.SetAudioAttributes(ProxyAttributes(), true);
         }
         catch { }
@@ -401,6 +409,7 @@ public static class BackgroundPlayer
 
     public static void ResetForServiceShutdown()
     {
+        EndProxy();
         _preparedId = null;
         _preparedMediaId = null;
         _preparedAtUtc = DateTime.MinValue;
@@ -428,6 +437,7 @@ public static class BackgroundPlayer
             p.CurrentMediaItem?.MediaId?.StartsWith("bgweb:", StringComparison.Ordinal) == true))
             return -1;
         var position = p.CurrentPosition;
+        p.PlayWhenReady = false;
         p.Stop();
         p.ClearMediaItems();
         _preparedId = null;

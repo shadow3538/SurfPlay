@@ -8,6 +8,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using Java.Nio;
+using Stream = System.IO.Stream;
 using YoutubeExplode;
 using YoutubeExplode.Videos.Streams;
 
@@ -17,6 +18,10 @@ namespace SurfPlay;
 public class DownloadService : Service
 {
     sealed class DuplicateDownloadDeclinedException : Exception { }
+    sealed class YoutubeTransferException : Exception
+    {
+        public YoutubeTransferException(Exception inner) : base("YouTube stream transfer failed", inner) { }
+    }
 
     public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> ReplaceNames = new();
 
@@ -59,6 +64,13 @@ public class DownloadService : Service
         public volatile bool Pause;
     }
 
+    sealed class InlineProgress<T> : IProgress<T>
+    {
+        readonly Action<T> _report;
+        public InlineProgress(Action<T> report) => _report = report;
+        public void Report(T value) => _report(value);
+    }
+
     public static void RequestCancel(string workId) => SendControl(ActionCancel, workId);
     public static void RequestPause(string workId) => SendControl(ActionPause, workId);
 
@@ -81,6 +93,21 @@ public class DownloadService : Service
 
     public static void Restart(DlJob j)
     {
+        if (j.LocalPath != null && !File.Exists(j.LocalPath))
+        {
+            Toast("This browser-made file is no longer available. Download it again from the website.");
+            return;
+        }
+        // A retry is a new transfer attempt; do not let a previous output path
+        // make an interrupted retry look completed during the next recovery.
+        j.OutputPath = null;
+        j.Sha256 = null;
+        j.Pct = 0;
+        j.BytesDone = 0;
+        j.BytesTotal = 0;
+        j.SpeedBps = 0;
+        j.EtaSeconds = -1;
+        DownloadRepository.Save();
         var ctx = Platform.AppContext;
         var it = new Intent(ctx, typeof(DownloadService));
         if (j.Url != null) { if (j.AudioUrl != null) it.PutExtra("audio_url", j.AudioUrl); if (j.ExtractAudio) it.PutExtra("extract_audio", true); it.PutExtra("url", j.Url); it.PutExtra("ref", j.Ref ?? ""); it.PutExtra("headers", j.Headers ?? "{}"); if (j.FileName != null) it.PutExtra("fn", j.FileName); }
@@ -89,9 +116,11 @@ public class DownloadService : Service
             if (!File.Exists(j.LocalPath)) { Toast("This browser-made file is no longer available. Download it again from the website."); return; }
             it.PutExtra("local", j.LocalPath); it.PutExtra("fn", j.FileName ?? j.Title); it.PutExtra("mime", j.LocalMime ?? "application/octet-stream");
         }
-        else { it.PutExtra("id", j.Id); it.PutExtra("h", j.H); it.PutExtra("ab", j.Ab); }
+        else { it.PutExtra("id", j.Id); it.PutExtra("h", j.H); it.PutExtra("ab", j.Ab); it.PutExtra("fmt", j.Format); }
         it.PutExtra("t", j.Title);
         it.PutExtra("wifi", j.Wifi);
+        it.PutExtra("incognito", j.IsPrivate);
+        it.PutExtra("private_session_id", j.PrivateSessionId);
         it.PutExtra("work_id", j.WorkId);
         _ = LaunchAsync(it);
     }
@@ -106,10 +135,39 @@ public class DownloadService : Service
         return PendingIntent.GetActivity(this, 11, open, PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent)!;
     }
 
-    Notification BuildNotification(string text, int pct, bool ongoing = true) =>
-        new Notification.Builder(this, Ch).SetContentTitle("SurfPlay Downloads").SetContentText(text).SetContentIntent(OpenList())
-            .SetSmallIcon(ongoing ? Android.Resource.Drawable.StatSysDownload : Android.Resource.Drawable.StatSysDownloadDone).SetOngoing(ongoing)
-            .SetProgress(ongoing ? 100 : 0, ongoing ? pct : 0, false).Build()!;
+    Notification BuildNotification(string text, int pct, bool ongoing = true, DlJob? job = null)
+    {
+        var builder = new Notification.Builder(this, Ch)
+            .SetContentTitle("SurfPlay Downloads")
+            .SetContentText(text)
+            .SetContentIntent(OpenList())
+            .SetSmallIcon(ongoing ? Android.Resource.Drawable.StatSysDownload : Android.Resource.Drawable.StatSysDownloadDone)
+            .SetOngoing(ongoing)
+            .SetOnlyAlertOnce(true)
+            .SetProgress(ongoing ? 100 : 0, ongoing ? pct : 0, false);
+
+        // Show controls only when one job can be targeted unambiguously.
+        if (ongoing && job != null)
+        {
+            if (job.CanPause)
+                builder.AddAction(Android.Resource.Drawable.StatSysDownload, "Pause", ControlPendingIntent(job, ActionPause));
+            builder.AddAction(Android.Resource.Drawable.StatSysDownload, "Cancel", ControlPendingIntent(job, ActionCancel));
+        }
+        else if (ongoing)
+        {
+            builder.AddAction(Android.Resource.Drawable.StatSysDownload, "Open downloads", OpenList());
+        }
+        return builder.Build()!;
+    }
+
+    PendingIntent ControlPendingIntent(DlJob job, string action)
+    {
+        var intent = new Intent(this, typeof(DownloadService));
+        intent.SetAction(action);
+        intent.PutExtra("work_id", job.WorkId);
+        var requestCode = HashCode.Combine(job.WorkId, action);
+        return PendingIntent.GetService(this, requestCode, intent, PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent)!;
+    }
 
     NotificationManager? Notifications => GetSystemService(NotificationService) as NotificationManager;
 
@@ -140,7 +198,7 @@ public class DownloadService : Service
             text = running.Count + " downloads" + (speed.Length > 0 ? " · " + speed : "");
             pct = (int)running.Average(x => x.Pct);
         }
-        Notifications?.Notify(1, BuildNotification(text, pct));
+        Notifications?.Notify(1, BuildNotification(text, pct, true, running.Count == 1 ? running[0] : null));
     }
 
     void SetState(DlJob job, string state, string status, bool save = true)
@@ -149,6 +207,10 @@ public class DownloadService : Service
         job.Status = status;
         job.UpdatedAt = DateTimeOffset.UtcNow;
         if (!DlState.IsActive(state)) { job.SpeedBps = 0; job.EtaSeconds = -1; }
+        if (job.IsPrivate && DlState.IsFinished(state) && !IncognitoProfile.IsSessionActive(job.PrivateSessionId))
+        {
+            lock (DlJob.All) DlJob.All.Remove(job);
+        }
         if (save) DownloadRepository.Save();
         Notify(true);
     }
@@ -191,6 +253,7 @@ public class DownloadService : Service
         {
             Title = title, Id = id, Url = url,
             H = intent.GetIntExtra("h", 0), Ab = intent.GetLongExtra("ab", 0),
+            Format = intent.GetStringExtra("fmt") ?? "auto",
             Wifi = intent.GetBooleanExtra("wifi", false),
             AllowDuplicate = intent.GetBooleanExtra("allow_duplicate", false),
             Ref = intent.GetStringExtra("ref") ?? "",
@@ -199,6 +262,8 @@ public class DownloadService : Service
             Headers = intent.GetStringExtra("headers") ?? "{}",
             FileName = intent.GetStringExtra("fn"),
             LocalPath = local, LocalMime = intent.GetStringExtra("mime"),
+            IsPrivate = intent.GetBooleanExtra("incognito", false),
+            PrivateSessionId = intent.GetStringExtra("private_session_id") ?? "",
             State = DlState.Queued, Status = "Waiting in queue"
         };
 
@@ -281,16 +346,21 @@ public class DownloadService : Service
         var gateHeld = false;
         try
         {
+            if (job.Wifi && !NetworkManager.IsWifi)
+            {
+                SetState(job, DlState.Queued, "Waiting for Wi-Fi");
+                await WaitForWifiAsync(token);
+            }
             await Gate.WaitAsync(token);
             gateHeld = true;
             token.ThrowIfCancellationRequested();
             SetState(job, DlState.Running, "Starting");
-            if (job.Wifi && !NetworkManager.IsWifi) throw new IOException("Wi-Fi is not connected");
             if (!SurfPlayStorage.HasAccess) throw new IOException("Storage access is not allowed. Turn on All files access for SurfPlay, then retry.");
             if (job.LocalPath != null) await RunLocal(job, token);
             else if (job.Url != null) await RunUrl(job, token);
             else await RunYoutube(job, token);
 
+            token.ThrowIfCancellationRequested();
             job.Pct = 100;
             _doneText = "Download finished";
             SetState(job, DlState.Completed, "Completed");
@@ -333,6 +403,70 @@ public class DownloadService : Service
                 StopSelf();
             }
         }
+    }
+
+    static async Task WaitForWifiAsync(CancellationToken ct)
+    {
+        if (NetworkManager.IsWifi) return;
+        var connected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnWifiChanged(bool isWifi)
+        {
+            if (isWifi) connected.TrySetResult();
+        }
+        NetworkManager.WifiStateChanged += OnWifiChanged;
+        try
+        {
+            if (NetworkManager.IsWifi) return;
+            await connected.Task.WaitAsync(ct);
+        }
+        finally
+        {
+            NetworkManager.WifiStateChanged -= OnWifiChanged;
+        }
+    }
+
+    internal static bool HasVerifiedOutput(DlJob job, IReadOnlyList<FileItem>? librarySnapshot = null)
+    {
+        try
+        {
+            librarySnapshot ??= LibraryFiles.List();
+            // v3.29.7 may already have relabeled an interrupted job as Failed
+            // and refreshed UpdatedAt. For that legacy marker, use CreatedAt;
+            // otherwise require the output to be newer than the last state change.
+            var wasInterrupted = (job.Status ?? "").StartsWith("Interrupted", StringComparison.OrdinalIgnoreCase);
+            var cutoff = wasInterrupted
+                ? job.CreatedAt.UtcDateTime.AddMinutes(-2)
+                : job.UpdatedAt.UtcDateTime.AddSeconds(-10);
+
+            if (!string.IsNullOrWhiteSpace(job.OutputPath))
+            {
+                if (File.Exists(job.OutputPath))
+                    return File.GetLastWriteTimeUtc(job.OutputPath) >= cutoff;
+                var target = job.OutputPath;
+                var matched = librarySnapshot.FirstOrDefault(f =>
+                    string.Equals(f.Uri, target, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(f.Path, target, StringComparison.OrdinalIgnoreCase));
+                if (matched != null) return matched.Size > 0 && matched.Added >= cutoff;
+            }
+
+            // Legacy histories may predate durable OutputPath persistence.
+            // Match a recent file using the naming rules of the original job.
+            var files = librarySnapshot;
+            var expected = !string.IsNullOrWhiteSpace(job.FileName) ? SafeFileName(job.FileName) : null;
+            var title = SafeName(job.Title);
+            return files.Any(f =>
+            {
+                if (f.Size <= 0 || f.Added < cutoff) return false;
+                if (expected != null && string.Equals(f.Name, expected, StringComparison.OrdinalIgnoreCase)) return true;
+                if (job.H > 0)
+                    return f.Name.StartsWith(title + "_", StringComparison.OrdinalIgnoreCase) &&
+                        (f.Name.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase) || f.Name.EndsWith(".webm", StringComparison.OrdinalIgnoreCase));
+                if (!string.IsNullOrWhiteSpace(job.Id))
+                    return string.Equals(f.Name, title + ".m4a", StringComparison.OrdinalIgnoreCase);
+                return false;
+            });
+        }
+        catch { return false; }
     }
 
     static string FriendlyError(Exception e) => e switch
@@ -389,6 +523,7 @@ public class DownloadService : Service
                 {
                     if (j.State == DlState.Completed || j.State == DlState.Cancelled) continue;
                     keep.Add("hls_" + j.WorkId);
+                    keep.Add("segments_" + j.WorkId);
                     if (j.LocalPath != null) keepLocal.Add(j.LocalPath);
                     if (j.Url != null) keep.Add(Path.GetFileName(PartPath(j.Url)));
                 }
@@ -398,7 +533,7 @@ public class DownloadService : Service
             foreach (var d in root.GetDirectories("hls_*"))
                 if (!keep.Contains(d.Name) && d.LastWriteTimeUtc < partialCutoff) d.Delete(true);
             foreach (var d in root.GetDirectories("segments_*"))
-                if (d.LastWriteTimeUtc < partialCutoff) { try { d.Delete(true); } catch { } }
+                if (!keep.Contains(d.Name) && d.LastWriteTimeUtc < partialCutoff) { try { d.Delete(true); } catch { } }
             foreach (var f in root.GetFiles("download_*.part"))
                 if (!keep.Contains(f.Name) && f.LastWriteTimeUtc < partialCutoff) f.Delete();
             var tempCutoff = DateTime.UtcNow.AddDays(-1);
@@ -434,8 +569,38 @@ public class DownloadService : Service
         return s.Length == 0 ? "download" : s;
     }
 
+    static async Task<(long Bytes, string Sha256)> CopyAndVerifyAsync(
+        Stream input, Stream output, long expectedBytes, CancellationToken ct)
+    {
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(
+            System.Security.Cryptography.HashAlgorithmName.SHA256);
+        var buffer = new byte[BufferSize];
+        long copied = 0;
+        while (true)
+        {
+            var read = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), ct);
+            if (read == 0) break;
+            await output.WriteAsync(buffer.AsMemory(0, read), ct);
+            hash.AppendData(buffer, 0, read);
+            copied += read;
+        }
+
+        await output.FlushAsync(ct);
+        if (copied != expectedBytes)
+            throw new IOException($"Saved file verification failed. Expected {expectedBytes} bytes but copied {copied} bytes.");
+
+        return (copied, Convert.ToHexString(hash.GetHashAndReset()));
+    }
+
     static async Task<string> SaveToLibrary(DlJob job, string name, string mime, string source, CancellationToken ct)
     {
+        if (!File.Exists(source))
+            throw new IOException("The temporary download file is missing. Retry the download.");
+        var sourceInfo = new FileInfo(source);
+        var expectedBytes = sourceInfo.Length;
+        if (expectedBytes <= 0)
+            throw new IOException("The downloaded file is empty. It was not saved to the library.");
+        EnsureSpace(checked(expectedBytes + 16L * 1024 * 1024));
         var replace = false;
         if (ReplaceNames.TryRemove(name.ToLowerInvariant(), out _)) { replace = true; job.AllowDuplicate = true; }
         else if (!job.AllowDuplicate)
@@ -463,12 +628,15 @@ public class DownloadService : Service
             var privateTemp = Path.Combine(privateDir, "." + Guid.NewGuid().ToString("N") + ".part");
             try
             {
+                (long Bytes, string Sha256) verification;
                 await using (var output = new FileStream(privateTemp, FileMode.CreateNew, FileAccess.Write, FileShare.None, BufferSize, true))
                 await using (var input = File.OpenRead(source))
-                    await input.CopyToAsync(output, BufferSize, ct);
+                    verification = await CopyAndVerifyAsync(input, output, expectedBytes, ct);
+                job.Sha256 = verification.Sha256;
                 if (replace) DeleteExistingLibraryFile(name);
                 var privatePath = SurfPlayStorage.MoveToUniquePath(privateTemp, privateDir, name);
                 job.OutputPath = privatePath;
+                DownloadRepository.Save();
                 return privatePath;
             }
             catch { TryDelete(privateTemp); throw; }
@@ -476,8 +644,8 @@ public class DownloadService : Service
         if (SurfPlayStorage.UsesMediaStoreFallback)
         {
             if (replace) DeleteExistingLibraryFile(name);
-            await SaveViaMediaStore(name, mime, source, ct);
-            return "";
+            job.Sha256 = await SaveViaMediaStore(job, name, mime, source, expectedBytes, ct);
+            return job.OutputPath ?? "";
         }
         if (!SurfPlayStorage.HasAccess) throw new IOException("Storage access is not allowed. Turn on All files access for SurfPlay and retry.");
 
@@ -488,12 +656,16 @@ public class DownloadService : Service
         {
             await using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, BufferSize, true))
             await using (var input = File.OpenRead(source))
-                await input.CopyToAsync(output, BufferSize, ct);
+            {
+                var verification = await CopyAndVerifyAsync(input, output, expectedBytes, ct);
+                job.Sha256 = verification.Sha256;
+            }
 
             if (replace) DeleteExistingLibraryFile(name);
             var finalPath = SurfPlayStorage.MoveToUniquePath(temp, dir, name);
             SurfPlayStorage.Scan(finalPath, mime);
             job.OutputPath = finalPath;
+            DownloadRepository.Save();
             return finalPath;
         }
         catch
@@ -503,7 +675,7 @@ public class DownloadService : Service
         }
     }
 
-    static async Task SaveViaMediaStore(string name, string mime, string source, CancellationToken ct)
+    static async Task<string> SaveViaMediaStore(DlJob job, string name, string mime, string source, long expectedBytes, CancellationToken ct)
     {
         var resolver = Platform.AppContext.ContentResolver ?? throw new IOException("Storage is unavailable");
         Android.Net.Uri? collection; string relative;
@@ -533,15 +705,20 @@ public class DownloadService : Service
             values.Put(MediaStore.IMediaColumns.RelativePath, relative);
             values.Put("is_pending", 1);
             uri = resolver.Insert(collection, values) ?? throw new IOException("Could not create the output file");
+            job.OutputPath = uri.ToString();
+            DownloadRepository.Save();
         }
         try
         {
+            (long Bytes, string Sha256) verification;
             await using (var output = resolver.OpenOutputStream(uri) ?? throw new IOException("Could not open the output file"))
             await using (var input = File.OpenRead(source))
-                await input.CopyToAsync(output, BufferSize, ct);
+                verification = await CopyAndVerifyAsync(input, output, expectedBytes, ct);
             var done = new ContentValues();
             done.Put("is_pending", 0);
-            resolver.Update(uri, done, null, null);
+            if (resolver.Update(uri, done, null, null) <= 0)
+                throw new IOException("The file was copied but Android could not finalize it in storage.");
+            return verification.Sha256;
         }
         catch
         {
@@ -552,12 +729,36 @@ public class DownloadService : Service
 
     async Task RunYoutube(DlJob job, CancellationToken ct)
     {
+        const int maxAttempts = 3;
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                await RunYoutubeAttempt(job, ct, attempt > 0);
+                return;
+            }
+            catch (Exception ex) when (attempt < maxAttempts - 1 && !ct.IsCancellationRequested && IsRetryableDownloadFailure(ex))
+            {
+                job.BytesDone = 0;
+                job.BytesTotal = 0;
+                job.Pct = 0;
+                job.SpeedBps = 0;
+                job.EtaSeconds = -1;
+                SetState(job, DlState.Queued, $"Connection interrupted · retry {attempt + 1}/{maxAttempts - 1}");
+                Android.Util.Log.Warn("SurfPlay.Download", $"YouTube retry {attempt + 1}: {ex.GetType().Name}");
+                await Task.Delay(1200 * (attempt + 1), ct);
+            }
+        }
+    }
+
+    async Task RunYoutubeAttempt(DlJob job, CancellationToken ct, bool refreshManifest)
+    {
         var id = job.Id ?? throw new InvalidOperationException("Missing video id");
         var title = job.Title;
         var h = job.H;
         job.CanPause = false;
         var yt = Yt.C;
-        var m = await Yt.Man(id);
+        var m = refreshManifest ? await Yt.RefreshMan(id) : await Yt.Man(id);
         ct.ThrowIfCancellationRequested();
 
         var safe = SafeName(title);
@@ -577,7 +778,8 @@ public class DownloadService : Service
                 SetState(job, DlState.Downloading, "Downloading", false);
                 var tracker = new DlProgress(job, () => Notify(false));
                 progress = tracker;
-                await yt.Videos.Streams.DownloadAsync(audio, ap, new Progress<double>(p => tracker.Report((long)(p * size), size)), ct);
+                await DownloadYoutubeTransfer(
+                    token => yt.Videos.Streams.DownloadAsync(audio, ap, new Progress<double>(p => tracker.Report((long)(p * size), size)), token), ct);
                 tracker.Stop();
                 SetState(job, DlState.Merging, "Saving file");
                 await SaveToLibrary(job, safe + ".m4a", "audio/mp4", ap, ct);
@@ -585,9 +787,18 @@ public class DownloadService : Service
                 return;
             }
 
-            var option = Pick.Get(m, h, true);
+            var option = Pick.GetDownload(m, h, job.Format);
             var video = option.V;
-            var name = $"{safe}_{video.VideoQuality.MaxHeight}p.mp4";
+            var webm = option.WebM;
+            if (webm)
+            {
+                ap = Path.Combine(CacheRoot, job.WorkId + ".a.webm");
+                vp = Path.Combine(CacheRoot, job.WorkId + ".v.webm");
+                mp = Path.Combine(CacheRoot, job.WorkId + ".m.webm");
+            }
+            var extension = webm ? ".webm" : ".mp4";
+            var mime = webm ? "video/webm" : "video/mp4";
+            var name = $"{safe}_{video.VideoQuality.MaxHeight}p{extension}";
 
             if (option.A == null)
             {
@@ -596,10 +807,11 @@ public class DownloadService : Service
                 SetState(job, DlState.Downloading, "Downloading", false);
                 var tracker = new DlProgress(job, () => Notify(false));
                 progress = tracker;
-                await yt.Videos.Streams.DownloadAsync(video, mp, new Progress<double>(p => tracker.Report((long)(p * size), size)), ct);
+                await DownloadYoutubeTransfer(
+                    token => yt.Videos.Streams.DownloadAsync(video, mp, new Progress<double>(p => tracker.Report((long)(p * size), size)), token), ct);
                 tracker.Stop();
                 SetState(job, DlState.Merging, "Saving file");
-                await SaveToLibrary(job, name, "video/mp4", mp, ct);
+                await SaveToLibrary(job, name, mime, mp, ct);
                 job.BytesDone = job.BytesTotal = size;
                 return;
             }
@@ -610,19 +822,50 @@ public class DownloadService : Service
             SetState(job, DlState.Downloading, "Downloading", false);
             var mergeTracker = new DlProgress(job, () => Notify(false));
             progress = mergeTracker;
-            await yt.Videos.Streams.DownloadAsync(video, vp, new Progress<double>(p => mergeTracker.Report((long)(p * videoBytes), totalBytes)), ct);
-            await yt.Videos.Streams.DownloadAsync(a, ap, new Progress<double>(p => mergeTracker.Report(videoBytes + (long)(p * audioBytes), totalBytes)), ct);
+            long videoDone = 0;
+            long audioDone = 0;
+            var videoProgress = new InlineProgress<double>(p =>
+            {
+                var current = Math.Clamp((long)(p * videoBytes), 0, videoBytes);
+                Interlocked.Exchange(ref videoDone, current);
+                mergeTracker.Report(Interlocked.Read(ref videoDone) + Interlocked.Read(ref audioDone), totalBytes);
+            });
+            var audioProgress = new InlineProgress<double>(p =>
+            {
+                var current = Math.Clamp((long)(p * audioBytes), 0, audioBytes);
+                Interlocked.Exchange(ref audioDone, current);
+                mergeTracker.Report(Interlocked.Read(ref videoDone) + Interlocked.Read(ref audioDone), totalBytes);
+            });
+            using (var streamCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                // YoutubeExplode returns ValueTask here; convert once so Task.WhenAll can await both tracks.
+                var videoTask = DownloadYoutubeTransfer(
+                    token => yt.Videos.Streams.DownloadAsync(video, vp, videoProgress, token), streamCts.Token);
+                var audioTask = DownloadYoutubeTransfer(
+                    token => yt.Videos.Streams.DownloadAsync(a, ap, audioProgress, token), streamCts.Token);
+                try
+                {
+                    await Task.WhenAll(videoTask, audioTask);
+                }
+                catch
+                {
+                    streamCts.Cancel();
+                    try { await Task.WhenAll(videoTask, audioTask); } catch { }
+                    throw;
+                }
+            }
+            mergeTracker.Report(totalBytes, totalBytes);
             mergeTracker.Stop();
             ct.ThrowIfCancellationRequested();
 
             SetState(job, DlState.Merging, "Merging audio and video");
-            var merged = Path.Combine(CacheRoot, job.WorkId + ".out.mp4");
+            var merged = Path.Combine(CacheRoot, job.WorkId + ".out" + extension);
             try
             {
-                Merge(vp, ap, merged);
+                Merge(vp, ap, merged, webm);
                 ct.ThrowIfCancellationRequested();
                 SetState(job, DlState.Merging, "Saving file");
-                await SaveToLibrary(job, name, "video/mp4", merged, ct);
+                await SaveToLibrary(job, name, mime, merged, ct);
             }
             finally { TryDelete(merged); }
             job.BytesDone = job.BytesTotal = totalBytes;
@@ -632,6 +875,40 @@ public class DownloadService : Service
             progress?.Stop();
             TryDelete(ap); TryDelete(vp); TryDelete(mp);
         }
+    }
+
+    static async Task DownloadYoutubeTransfer(Func<CancellationToken, ValueTask> download, CancellationToken ct)
+    {
+        try { await download(ct); }
+        catch (Exception ex) when (!ct.IsCancellationRequested && IsRetryableDownloadFailure(ex))
+        {
+            throw new YoutubeTransferException(ex);
+        }
+    }
+
+    static bool IsRetryableDownloadFailure(Exception ex)
+    {
+        if (ex is YoutubeTransferException) return true;
+        if (ex is HttpRequestException request)
+        {
+            var status = request.StatusCode;
+            return status == null || status == HttpStatusCode.RequestTimeout ||
+                   status == HttpStatusCode.TooManyRequests || (int)status >= 500;
+        }
+        if (ex is System.Net.Sockets.SocketException) return true;
+        if (ex is System.OperationCanceledException) return true;
+        if (ex is IOException io)
+        {
+            var message = io.Message;
+            if (message.Contains("space", StringComparison.OrdinalIgnoreCase) ||
+                message.Contains("storage", StringComparison.OrdinalIgnoreCase) ||
+                message.Contains("permission", StringComparison.OrdinalIgnoreCase) ||
+                message.Contains("denied", StringComparison.OrdinalIgnoreCase) ||
+                message.Contains("access", StringComparison.OrdinalIgnoreCase)) return false;
+            return true;
+        }
+        if (ex is System.AggregateException aggregate) return aggregate.InnerExceptions.Any(IsRetryableDownloadFailure);
+        return ex.InnerException != null && IsRetryableDownloadFailure(ex.InnerException);
     }
 
     async Task RunMuxedUrls(DlJob job, CancellationToken ct)
@@ -647,15 +924,44 @@ public class DownloadService : Service
         try
         {
             using var http = CreateClient(job.Ref, job.Headers, includeCookie: false);
-            SetState(job, DlState.Downloading, "Downloading", false);
-            var total = await RemoteLength(http, videoUrl, ct) + await RemoteLength(http, audioUrl, ct);
+            SetState(job, DlState.Downloading, "Downloading video and audio", false);
+
+            var lengths = await Task.WhenAll(
+                RemoteLength(http, videoUrl, ct),
+                RemoteLength(http, audioUrl, ct));
+            var total = lengths.Sum();
             EnsureSpace(Math.Max(total, 30_000_000) * 2 + 20_000_000);
+
             var tracker = new DlProgress(job, () => Notify(false));
             progress = tracker;
             long done = 0;
-            void Count(long n) { done += n; tracker.Report(done, Math.Max(total, done)); }
-            await CopyUrlToFile(http, videoUrl, vp, Count, ct);
-            await CopyUrlToFile(http, audioUrl, ap, Count, ct);
+            var progressGate = new object();
+            void Count(long n)
+            {
+                lock (progressGate)
+                {
+                    done += n;
+                    tracker.Report(done, Math.Max(total, done));
+                }
+            }
+
+            // Separate media tracks can be fetched together, reducing total wait time.
+            using (var streamsCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                var videoTask = CopyUrlToFile(http, videoUrl, vp, Count, streamsCts.Token);
+                var audioTask = CopyUrlToFile(http, audioUrl, ap, Count, streamsCts.Token);
+                try
+                {
+                    await Task.WhenAll(videoTask, audioTask);
+                }
+                catch
+                {
+                    streamsCts.Cancel();
+                    try { await Task.WhenAll(videoTask, audioTask); } catch { }
+                    throw;
+                }
+            }
+
             tracker.Stop();
             ct.ThrowIfCancellationRequested();
 
@@ -885,17 +1191,49 @@ public class DownloadService : Service
         var segmentCount = (int)Math.Clamp((total + TargetSegmentBytes - 1) / TargetSegmentBytes, 2, WorkerLimit);
         var root = SegmentsRoot(job.WorkId);
         var partPath = PartPath(url);
+        var manifestPath = Path.Combine(root, "resume.json");
+        var manifest = System.Text.Json.JsonSerializer.Serialize(new { Url = url, ETag = etag, Total = total, SegmentCount = segmentCount });
+        var canSafelyResume = !string.IsNullOrWhiteSpace(etag);
+        var preserveSegments = false;
         try
         {
             EnsureSpace(total * 2 + 24_000_000);
-            if (Directory.Exists(root)) Directory.Delete(root, true);
+            var reusable = false;
+            if (canSafelyResume && Directory.Exists(root) && File.Exists(manifestPath))
+            {
+                try { reusable = string.Equals(File.ReadAllText(manifestPath), manifest, StringComparison.Ordinal); }
+                catch { reusable = false; }
+            }
+            if (!reusable && Directory.Exists(root)) Directory.Delete(root, true);
             Directory.CreateDirectory(root);
+            if (!reusable) File.WriteAllText(manifestPath, manifest);
             TryDelete(partPath);
-            job.CanPause = false;
+            job.CanPause = canSafelyResume;
             job.BytesTotal = total;
             SetState(job, DlState.Downloading, $"Downloading · {segmentCount} connections", false);
             var progress = new DlProgress(job, () => Notify(false));
             long completed = 0;
+            if (reusable)
+            {
+                for (var i = 0; i < segmentCount; i++)
+                {
+                    var start = total * i / segmentCount;
+                    var end = total * (i + 1) / segmentCount - 1;
+                    var segmentPath = Path.Combine(root, i.ToString("D2") + ".part");
+                    var expectedLength = end - start + 1;
+                    if (File.Exists(segmentPath))
+                    {
+                        var length = new FileInfo(segmentPath).Length;
+                        if (length > expectedLength) TryDelete(segmentPath);
+                        else completed += length;
+                    }
+                }
+                progress.Report(completed, total);
+            }
+            else
+            {
+                foreach (var f in Directory.GetFiles(root, "*.part")) TryDelete(f);
+            }
             var tasks = new List<Task>(segmentCount);
             for (var i = 0; i < segmentCount; i++)
             {
@@ -961,11 +1299,13 @@ public class DownloadService : Service
                 job.SpeedBps = 0;
                 job.EtaSeconds = -1;
                 job.CanPause = true;
+                preserveSegments = false;
                 SetState(job, DlState.Queued, "Switching to standard download", false);
                 return false;
             }
             finally { progress.Stop(); }
 
+            job.CanPause = false;
             SetState(job, DlState.Merging, "Joining download segments");
             await using (var output = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, BufferSize, true))
             {
@@ -981,23 +1321,52 @@ public class DownloadService : Service
             await SaveToLibrary(job, fileName, mime, partPath, ct);
             job.BytesDone = job.BytesTotal = total;
             TryDelete(partPath);
+            preserveSegments = false;
             return true;
+        }
+        catch (System.OperationCanceledException)
+        {
+            preserveSegments = canSafelyResume;
+            throw;
         }
         finally
         {
-            try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch { }
+            if (!preserveSegments)
+            {
+                try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch { }
+            }
         }
     }
 
     async Task RunUrl(DlJob job, CancellationToken ct)
     {
+        const int maxAttempts = 3;
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                await RunUrlAttempt(job, ct);
+                return;
+            }
+            catch (Exception ex) when (attempt < maxAttempts - 1 && !ct.IsCancellationRequested && IsRetryableDownloadFailure(ex))
+            {
+                SetState(job, DlState.Queued, $"Connection interrupted · retry {attempt + 1}/{maxAttempts - 1}");
+                Android.Util.Log.Warn("SurfPlay.Download", $"Direct URL retry {attempt + 1}: {ex.GetType().Name}");
+                await Task.Delay(1000 * (attempt + 1), ct);
+            }
+        }
+    }
+
+    async Task RunUrlAttempt(DlJob job, CancellationToken ct)
+    {
         var url = job.Url ?? throw new InvalidOperationException("Missing URL");
-        if (!string.IsNullOrEmpty(job.AudioUrl)) { await RunMuxedUrls(job, ct); return; }
+        // Two plain files are merged here; two HLS playlists are handled inside RunHls.
+        if (!string.IsNullOrEmpty(job.AudioUrl) && !IsSegmented(new Uri(url))) { await RunMuxedUrls(job, ct); return; }
         using var http = CreateClient(job.Ref, job.Headers, includeCookie: false, followRedirects: false);
         var firstCookie = CookieFromHeaders(job.Headers);
         var safe = SafeName(job.Title);
         var path = new Uri(url).AbsolutePath.ToLowerInvariant();
-        if (path.EndsWith(".m3u8", StringComparison.Ordinal)) { using var hlsClient = CreateClient(job.Ref, job.Headers); await RunHls(job, hlsClient, url, safe, ct); return; }
+        if (IsSegmented(new Uri(url))) { using var hlsClient = CreateClient(job.Ref, job.Headers); await RunHls(job, hlsClient, url, safe, ct); return; }
 
         var partPath = PartPath(url);
         var existing = File.Exists(partPath) ? new FileInfo(partPath).Length : 0L;
@@ -1036,13 +1405,15 @@ public class DownloadService : Service
                 }
             }
 
-            job.CanPause = partComplete || resp.StatusCode == HttpStatusCode.PartialContent ||
-                resp.Headers.AcceptRanges.Any(x => x.Equals("bytes", StringComparison.OrdinalIgnoreCase));
             if (!partComplete)
             {
                 job.ETag = resp.Headers.ETag is { IsWeak: false } strong ? strong.ToString() : null;
                 job.LastModified = resp.Content.Headers.LastModified?.ToString("R");
             }
+            var hasResumeValidator = !string.IsNullOrWhiteSpace(job.ETag) || !string.IsNullOrWhiteSpace(job.LastModified);
+            var supportsRanges = resp.StatusCode == HttpStatusCode.PartialContent ||
+                resp.Headers.AcceptRanges.Any(x => x.Equals("bytes", StringComparison.OrdinalIgnoreCase));
+            job.CanPause = hasResumeValidator && (partComplete || supportsRanges);
 
             var contentType = resp.Content.Headers.ContentType?.MediaType ?? "application/octet-stream";
             var fileName = DecideFileName(job, resp, final.AbsolutePath, contentType);
@@ -1111,14 +1482,27 @@ public class DownloadService : Service
     }
 
     sealed record HlsSegment(string Url, long? RangeLength = null, long? RangeOffset = null);
-    sealed record HlsVariant(Uri Uri, int Height, long Bandwidth, bool SeparateAudio);
+    sealed record HlsVariant(Uri Uri, int Height, long Bandwidth, Uri? Audio);
+
+    static bool IsSegmented(Uri u) =>
+        u.AbsolutePath.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase) ||
+        // A DASH representation made of segments (a DASH file URL has no "#sp=").
+        u.Fragment.StartsWith("#sp=", StringComparison.Ordinal);
+
+    // An HLS playlist as text; for a DASH representation, one built from the manifest.
+    static async Task<string> GetPlaylist(HttpClient http, Uri uri, CancellationToken ct)
+    {
+        var text = await http.GetStringAsync(uri, ct);
+        return Dash.IsMpd(uri.AbsoluteUri) ? Dash.ToPlaylist(text, uri) : text;
+    }
 
     async Task RunHls(DlJob job, HttpClient http, string url, string safe, CancellationToken ct)
     {
         job.CanPause = true;
         SetState(job, DlState.Running, "Reading playlist", false);
         var playlistUri = new Uri(url);
-        var playlist = await http.GetStringAsync(playlistUri, ct);
+        var playlist = await GetPlaylist(http, playlistUri, ct);
+        var audioUri = string.IsNullOrEmpty(job.AudioUrl) ? null : new Uri(job.AudioUrl);
 
         if (playlist.Contains("#EXT-X-STREAM-INF", StringComparison.Ordinal))
         {
@@ -1131,12 +1515,40 @@ public class DownloadService : Service
             if (chosen == null && variants.All(x => x.Height <= 0))
                 chosen = variants.OrderBy(x => x.Bandwidth).First();
             if (chosen == null) throw new IOException($"No HLS stream at {preferred}p or lower is available");
-            if (chosen.SeparateAudio)
-                throw new IOException("This stream keeps its audio in a separate playlist, which is not supported yet.");
+            audioUri ??= chosen.Audio;
             playlistUri = chosen.Uri;
             playlist = await http.GetStringAsync(playlistUri, ct);
         }
 
+        var root = HlsRoot(job.WorkId);
+        var joined = Path.Combine(CacheRoot, job.WorkId + ".hls.ts");
+        var audioJoined = Path.Combine(CacheRoot, job.WorkId + ".a.hls.ts");
+        var mp4 = Path.Combine(CacheRoot, job.WorkId + ".out.mp4");
+        try
+        {
+            await FetchHlsTrack(job, http, playlistUri, playlist, root, joined, 0, audioUri == null ? 0.95 : 0.8, ct);
+            if (audioUri != null)
+            {
+                var audioList = await GetPlaylist(http, audioUri, ct);
+                await FetchHlsTrack(job, http, audioUri, audioList, Path.Combine(root, "audio"), audioJoined, 0.8, 0.15, ct);
+            }
+
+            SetState(job, DlState.Merging, audioUri == null ? "Creating MP4" : "Merging audio and video");
+            ct.ThrowIfCancellationRequested();
+            if (audioUri == null) Remux(joined, mp4);
+            else Merge(joined, audioJoined, mp4);
+            SetState(job, DlState.Merging, "Saving file");
+            await SaveToLibrary(job, safe + ".mp4", "video/mp4", mp4, ct);
+            job.BytesDone = job.BytesTotal = new FileInfo(joined).Length + (audioUri != null ? new FileInfo(audioJoined).Length : 0);
+            try { Directory.Delete(root, true); } catch { }
+        }
+        finally { TryDelete(joined); TryDelete(audioJoined); TryDelete(mp4); }
+    }
+
+    // Downloads every segment of one media playlist into "root" and joins them into "joined".
+    // "from" and "span" are this track's share of the progress bar.
+    async Task FetchHlsTrack(DlJob job, HttpClient http, Uri playlistUri, string playlist, string root, string joined, double from, double span, CancellationToken ct)
+    {
         if (System.Text.RegularExpressions.Regex.IsMatch(playlist, @"#EXT-X-KEY:[^\r\n]*METHOD=(?!NONE)", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
             throw new IOException("Encrypted HLS streams are not supported");
         if (!playlist.Contains("#EXT-X-ENDLIST", StringComparison.Ordinal))
@@ -1145,7 +1557,6 @@ public class DownloadService : Service
         var segments = ParseHlsSegments(playlist, playlistUri, out var initSegment);
         if (segments.Count == 0) throw new IOException("No HLS video segments were found");
 
-        var root = HlsRoot(job.WorkId);
         Directory.CreateDirectory(root);
         var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes(playlistUri + "\n" + playlist)));
@@ -1169,76 +1580,75 @@ public class DownloadService : Service
         string SegmentPath(int index) => Path.Combine(root, "segment_" + canonical[index].ToString("D6") + ".bin");
         var initPath = Path.Combine(root, "init.segment");
 
-        var totalParts = segments.Count + (initSegment != null ? 1 : 0);
-        var counted = new bool[segments.Count];
-        var completed = 0;
+        var uniqueSegments = Enumerable.Range(0, segments.Count).Where(i => canonical[i] == i).ToArray();
+        var totalParts = uniqueSegments.Length + (initSegment != null ? 1 : 0);
+        long completed = 0;
         long bytes = 0;
         if (initSegment != null && File.Exists(initPath)) { completed++; bytes += new FileInfo(initPath).Length; }
-        for (var i = 0; i < segments.Count; i++)
+        foreach (var i in uniqueSegments)
         {
-            if (!File.Exists(SegmentPath(i))) continue;
-            counted[i] = true;
+            var segmentPath = SegmentPath(i);
+            if (!File.Exists(segmentPath)) continue;
             completed++;
-            if (canonical[i] == i) bytes += new FileInfo(SegmentPath(i)).Length;
+            bytes += new FileInfo(segmentPath).Length;
         }
 
         EnsureSpace(Math.Max(0, bytes) * 3 + 100_000_000);
         SetState(job, DlState.Downloading, "Downloading", false);
-        var progress = new DlProgress(job, () => Notify(false), bytes, completed * 0.95 / totalParts);
-        void OnBytes(long n) => progress.Report(Interlocked.Add(ref bytes, n), 0, completed * 0.95 / totalParts);
+        var progress = new DlProgress(job, () => Notify(false), bytes, from + completed * span / totalParts);
+        void OnBytes(long n) => progress.Report(Interlocked.Add(ref bytes, n), 0,
+            from + Interlocked.Read(ref completed) * span / totalParts);
 
-        var joined = Path.Combine(CacheRoot, job.WorkId + ".hls.ts");
         try
         {
-            try
+            if (initSegment != null && !File.Exists(initPath))
             {
-                if (initSegment != null && !File.Exists(initPath))
-                {
-                    await DownloadHlsResource(http, initSegment, initPath, OnBytes, ct);
-                    completed++;
-                }
-                for (var i = 0; i < segments.Count; i++)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    var target = SegmentPath(i);
-                    if (!File.Exists(target)) await DownloadHlsResource(http, segments[i], target, OnBytes, ct);
-                    if (!counted[i]) { counted[i] = true; completed++; }
-                    progress.Report(Interlocked.Read(ref bytes), 0, completed * 0.95 / totalParts);
-                }
-            }
-            finally { progress.Stop(); }
-
-            SetState(job, DlState.Merging, "Joining segments");
-            await using (var output = new FileStream(joined, FileMode.Create, FileAccess.Write, FileShare.None, BufferSize, true))
-            {
-                if (initSegment != null)
-                {
-                    await using var init = File.OpenRead(initPath);
-                    await init.CopyToAsync(output, BufferSize, ct);
-                }
-                for (var i = 0; i < segments.Count; i++)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    await using var part = File.OpenRead(SegmentPath(i));
-                    await part.CopyToAsync(output, BufferSize, ct);
-                }
-                await output.FlushAsync(ct);
+                await DownloadHlsResource(http, initSegment, initPath, OnBytes, ct);
+                Interlocked.Increment(ref completed);
+                progress.Report(Interlocked.Read(ref bytes), 0,
+                    from + Interlocked.Read(ref completed) * span / totalParts);
             }
 
-            SetState(job, DlState.Merging, "Creating MP4");
-            ct.ThrowIfCancellationRequested();
-            var mp4 = Path.Combine(CacheRoot, job.WorkId + ".out.mp4");
-            try
+            var nextSegment = -1;
+            async Task SegmentWorker()
             {
-                Remux(joined, mp4);
-                SetState(job, DlState.Merging, "Saving file");
-                await SaveToLibrary(job, safe + ".mp4", "video/mp4", mp4, ct);
+                while (true)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var position = Interlocked.Increment(ref nextSegment);
+                    if (position >= uniqueSegments.Length) return;
+                    var index = uniqueSegments[position];
+                    var target = SegmentPath(index);
+                    if (!File.Exists(target))
+                    {
+                        await DownloadHlsResource(http, segments[index], target, OnBytes, ct);
+                        Interlocked.Increment(ref completed);
+                    }
+                    progress.Report(Interlocked.Read(ref bytes), 0,
+                        from + Interlocked.Read(ref completed) * span / totalParts);
+                }
             }
-            finally { TryDelete(mp4); }
-            job.BytesDone = job.BytesTotal = new FileInfo(joined).Length;
-            try { Directory.Delete(root, true); } catch { }
+
+            var workerCount = Math.Min(3, uniqueSegments.Length);
+            if (workerCount > 0)
+                await Task.WhenAll(Enumerable.Range(0, workerCount).Select(_ => SegmentWorker()));
         }
-        finally { TryDelete(joined); }
+        finally { progress.Stop(); }
+
+        SetState(job, DlState.Merging, "Joining segments");
+        await using var output = new FileStream(joined, FileMode.Create, FileAccess.Write, FileShare.None, BufferSize, true);
+        if (initSegment != null)
+        {
+            await using var init = File.OpenRead(initPath);
+            await init.CopyToAsync(output, BufferSize, ct);
+        }
+        for (var i = 0; i < segments.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            await using var part = File.OpenRead(SegmentPath(i));
+            await part.CopyToAsync(output, BufferSize, ct);
+        }
+        await output.FlushAsync(ct);
     }
 
     static async Task DownloadHlsResource(HttpClient http, HlsSegment segment, string destination, Action<long> onBytes, CancellationToken ct)
@@ -1294,13 +1704,15 @@ public class DownloadService : Service
     static List<HlsVariant> ParseHlsVariants(string playlist, Uri baseUri)
     {
         var lines = playlist.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).ToArray();
-        var separateAudioGroups = new HashSet<string>(StringComparer.Ordinal);
+        var audioGroups = new Dictionary<string, Uri>(StringComparer.Ordinal);
         foreach (var line in lines)
         {
             if (!line.StartsWith("#EXT-X-MEDIA:", StringComparison.Ordinal)) continue;
             if (!line.Contains("TYPE=AUDIO", StringComparison.OrdinalIgnoreCase) || !line.Contains("URI=\"", StringComparison.Ordinal)) continue;
             var g = System.Text.RegularExpressions.Regex.Match(line, "GROUP-ID=\"([^\"]+)\"", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            if (g.Success) separateAudioGroups.Add(g.Groups[1].Value);
+            var uri = System.Text.RegularExpressions.Regex.Match(line, "URI=\"([^\"]+)\"");
+            if (g.Success && uri.Success && (!audioGroups.ContainsKey(g.Groups[1].Value) || line.Contains("DEFAULT=YES", StringComparison.OrdinalIgnoreCase)))
+                audioGroups[g.Groups[1].Value] = new Uri(baseUri, uri.Groups[1].Value);
         }
 
         var result = new List<HlsVariant>();
@@ -1314,8 +1726,8 @@ public class DownloadService : Service
             var audio = System.Text.RegularExpressions.Regex.Match(lines[i], "AUDIO=\"([^\"]+)\"", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             var height = resolution.Success ? int.Parse(resolution.Groups[1].Value) : 0;
             var bw = bandwidth.Success ? long.Parse(bandwidth.Groups[1].Value) : 0;
-            var separate = audio.Success && separateAudioGroups.Contains(audio.Groups[1].Value);
-            result.Add(new HlsVariant(new Uri(baseUri, uriLine), height, bw, separate));
+            var sound = audio.Success && audioGroups.TryGetValue(audio.Groups[1].Value, out var a) ? a : null;
+            result.Add(new HlsVariant(new Uri(baseUri, uriLine), height, bw, sound));
         }
         return result;
     }
@@ -1467,7 +1879,7 @@ public class DownloadService : Service
         }
     }
 
-    static void Merge(string videoPath, string audioPath, string outputPath)
+    static void Merge(string videoPath, string audioPath, string outputPath, bool webm = false)
     {
         var extractors = new List<MediaExtractor>();
         MediaMuxer? muxer = null;
@@ -1481,7 +1893,8 @@ public class DownloadService : Service
                 e.SetDataSource(p);
                 e.SelectTrack(0);
             }
-            muxer = new MediaMuxer(outputPath, MuxerOutputType.Mpeg4);
+            // Android MediaMuxer uses output format 1 for WebM and 0 for MP4.
+            muxer = new MediaMuxer(outputPath, webm ? (MuxerOutputType)1 : MuxerOutputType.Mpeg4);
             var idx = extractors.Select(e => muxer.AddTrack(e.GetTrackFormat(0) ?? throw new IOException("A downloaded stream has no usable track"))).ToArray();
             muxer.Start();
             started = true;

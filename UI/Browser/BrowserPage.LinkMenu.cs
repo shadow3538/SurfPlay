@@ -56,6 +56,8 @@ public partial class BrowserPage
         {
             var l = link;
             if (!priv) items.Add(new PopupItem("＋", "Open in new tab", () => OpenInNewTab(l, false)));
+            items.Add(new PopupItem("⧉", priv ? "Open in background (Private)" : "Open in background tab", () => OpenInBackgroundTab(l, priv)));
+            items.Add(new PopupItem("◧", "Open in same group", () => OpenInBackgroundTab(l, priv, sameGroup: true)));
             items.Add(new PopupItem("🕶", priv ? "Open in new Private tab" : "Open in Private tab", () => OpenInNewTab(l, true)));
             items.Add(new PopupItem("⎘", "Copy link address", () => CopyText(l, "Link copied")));
             items.Add(new PopupItem("✧", "Copy clean link", () => CopyText(LinkCleaner.Clean(l), "Clean link copied")));
@@ -87,6 +89,22 @@ public partial class BrowserPage
         Navigate(url);
     }
 
+    // Loads the link in a new tab of the same mode but keeps you on the current tab.
+    async Task OpenInBackgroundTab(string url, bool incognito, bool sameGroup = false)
+    {
+        if (_tabs.Count == 0 || _tab >= _tabs.Count) { await OpenInNewTab(url, incognito); return; }
+        var current = _tabs[_tab];
+        if (sameGroup) current.GroupId ??= Guid.NewGuid().ToString("N")[..8];
+        await NewTab(incognito);
+        if (_tabs.Count == 0 || ReferenceEquals(_tabs[_tab], current)) return;
+        if (sameGroup) _tabs[_tab].GroupId = current.GroupId;
+        Navigate(url);
+        var back = _tabs.IndexOf(current);
+        if (back >= 0) { SaveTab(); _tab = back; ShowTab(); }
+        RefreshGroupStrip();
+        AppToast.Show(sameGroup ? "Opened in this tab's group" : incognito ? "Opened in a background private tab" : "Opened in a background tab", ToastKind.Info);
+    }
+
     static async Task CopyText(string text, string message)
     {
         try { await Clipboard.Default.SetTextAsync(text); } catch { }
@@ -99,12 +117,17 @@ public partial class BrowserPage
         try { fileName = System.IO.Path.GetFileName(new Uri(url).AbsolutePath); }
         catch { fileName = image ? "image" : "download"; }
         if (string.IsNullOrWhiteSpace(fileName)) fileName = image ? "image" : "download";
-        if (!await PremiumDialog.ConfirmAsync(this, "Download this file?", fileName + "\nFrom: " + HostOf(url), "Download", "Cancel")) return;
+        var privateNotice = IsCurrentTabIncognito
+            ? "\n\nPrivate session: the file remains on this device; browser download history is cleared when you close private tabs."
+            : "";
+        if (!await PremiumDialog.ConfirmAsync(this, "Download this file?", fileName + "\nFrom: " + HostOf(url) + privateNotice, "Download", "Cancel")) return;
         var it = new Intent(Platform.AppContext, typeof(DownloadService));
         it.PutExtra("url", url);
         it.PutExtra("ref", referer);
         it.PutExtra("t", System.IO.Path.GetFileNameWithoutExtension(fileName));
         it.PutExtra("fn", fileName);
+        it.PutExtra("incognito", IsCurrentTabIncognito);
+        it.PutExtra("private_session_id", IsCurrentTabIncognito ? IncognitoProfile.CurrentSessionId : "");
         var started = await DownloadService.LaunchAsync(it, fileName);
         if (started) AppToast.Banner("Download started", fileName, ToastKind.Success, () => _ = NavigationService.OpenDownloads());
         else AppToast.Show("Download was not started. Try again.", ToastKind.Warning);

@@ -20,6 +20,7 @@ public class DlJob
 
     public bool ExtractAudio { get; set; }
     public int H { get; set; }
+    public string Format { get; set; } = "auto";
     public long Ab { get; set; }
     public bool Wifi { get; set; }
     public bool AllowDuplicate { get; set; }
@@ -45,7 +46,10 @@ public class DlJob
     public string? LocalMime { get; set; }
 
     public string? OutputPath { get; set; }
+    public string? Sha256 { get; set; }
 
+    [JsonIgnore] public bool IsPrivate { get; set; }
+    [JsonIgnore] public string PrivateSessionId { get; set; } = "";
     [JsonIgnore] public bool IsActive => DlState.IsActive(State);
 
     [JsonIgnore]
@@ -69,7 +73,8 @@ public class DlJob
             var parts = new List<string>();
             parts.Add(State == DlState.Paused ? "Paused" : State == DlState.Running ? "Starting" : "Downloading");
             if (BytesTotal > 0) parts.Add($"{Pct}% · {DlState.Bytes(BytesDone)} / {DlState.Bytes(BytesTotal)}");
-            else if (BytesDone > 0) parts.Add(DlState.Bytes(BytesDone) + (Pct > 0 ? $" · {Pct}%" : ""));
+            else if (BytesDone > 0) parts.Add(DlState.Bytes(BytesDone) + (Pct > 0 ? $" · {Pct}%" : " downloaded"));
+            else if (Pct > 0) parts.Add(Pct + "% downloaded");
             return string.Join(" — ", parts);
         }
     }

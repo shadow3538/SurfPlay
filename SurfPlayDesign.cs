@@ -67,12 +67,6 @@ public static class SurfPlayDesign
         CharacterSpacing = -.35, TextColor = Text, LineBreakMode = LineBreakMode.TailTruncation
     };
 
-    public static Label Eyebrow(string value) => new()
-    {
-        Text = value.ToUpperInvariant(), FontSize = 10, CharacterSpacing = 1.35,
-        FontAttributes = FontAttributes.Bold, TextColor = Muted
-    };
-
     public static void StyleSearch(SearchBar search)
     {
         search.HeightRequest = 48;
@@ -92,43 +86,5 @@ public static class SurfPlayDesign
         button.FontAttributes = FontAttributes.Bold;
         if (primary) button.Background = AccentGradient(); else button.BackgroundColor = Elevated;
         button.TextColor = primary ? Tokens.On(Accent) : Text;
-    }
-
-    public static Task ToggleReveal(VisualElement view, bool open)
-    {
-        var tcs = new TaskCompletionSource();
-        try
-        {
-            if (view is Layout layout) layout.IsClippedToBounds = true;
-            var width = (view.Parent as VisualElement)?.Width ?? 0;
-            if (width <= 0) width = DeviceDisplay.MainDisplayInfo.Width / DeviceDisplay.MainDisplayInfo.Density;
-            if (open)
-            {
-                view.HeightRequest = -1;
-                view.IsVisible = true;
-                var full = ((IView)view).Measure(width, double.PositiveInfinity).Height;
-                if (full <= 1) { view.Opacity = 1; tcs.SetResult(); return tcs.Task; }
-                view.Opacity = 0;
-                view.HeightRequest = 0;
-                var anim = new Animation();
-                anim.Add(0, 1, new Animation(v => view.HeightRequest = v, 0, full, Easing.CubicOut));
-                anim.Add(0.15, 1, new Animation(v => view.Opacity = v, 0, 1, Easing.CubicOut));
-                anim.Commit(view, "reveal", 16, 260, Easing.Linear, (_, _) => { view.HeightRequest = -1; view.Opacity = 1; tcs.TrySetResult(); });
-            }
-            else
-            {
-                var current = view.Height;
-                if (current <= 1) { view.IsVisible = false; view.HeightRequest = -1; tcs.SetResult(); return tcs.Task; }
-                var anim = new Animation();
-                anim.Add(0, 1, new Animation(v => view.HeightRequest = v, current, 0, Easing.CubicIn));
-                anim.Add(0, .7, new Animation(v => view.Opacity = v, 1, 0, Easing.CubicIn));
-                anim.Commit(view, "reveal", 16, 200, Easing.Linear, (_, _) => { view.IsVisible = false; view.HeightRequest = -1; view.Opacity = 1; tcs.TrySetResult(); });
-            }
-        }
-        catch
-        {
-            view.HeightRequest = -1; view.Opacity = 1; view.IsVisible = open; tcs.TrySetResult();
-        }
-        return tcs.Task;
     }
 }

@@ -16,9 +16,32 @@
       },
       "Microsoft.NET.ILLink.Tasks": {
         "type": "Direct",
-        "requested": "[10.0.14, )",
-        "resolved": "10.0.14",
-        "contentHash": "YlTamXppEQls6DYWt7RdUuwWDb0lyw/vXCaGeQpLCpsLmfwGuCkOz/vIGgMTV7ECsJcavkCOkxZXv9s8rdAHkQ=="
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "Q9Ipt6b/cL2Kf6bxu432xjUUccvzBcsUq/4Ki8a+ZcDvs2Vz4U4jmVzt/iOKfFooEXmiLS4NQPgp/GmOny8y/Q=="
+      },
+      "Xamarin.AndroidX.Fragment.Ktx": {
+        "type": "Direct",
+        "requested": "[*, )",
+        "resolved": "1.9.1",
+        "contentHash": "golpC4vGErGtcbiolW6UTE1eUwbjYykHky8gF7RYTpJnKn83Z5aMMOmQVP8/R4rYXdMXVJS/7lM1nvC+zK2AeA==",
+        "dependencies": {
+          "Xamarin.AndroidX.Fragment": "[1.9.1, 1.9.2)",
+          "Xamarin.Kotlin.StdLib": "2.4.0.1"
+        }
+      },
+      "Xamarin.AndroidX.Lifecycle.LiveData.Core": {
+        "type": "Direct",
+        "requested": "[2.11.0.1, )",
+        "resolved": "2.11.0.1",
+        "contentHash": "oPRlEve2Cnngh15/6OoEzVE3mwYSo9XAfuphB37ya54+mxSrINO/deTuIR7zgwjG5iTUYKDAHlya848h1/VSug==",
+        "dependencies": {
+          "Xamarin.AndroidX.Arch.Core.Common": "2.2.0.21",
+          "Xamarin.AndroidX.Arch.Core.Runtime": "2.2.0.21",
+          "Xamarin.AndroidX.Lifecycle.Common": "[2.11.0.1, 2.11.1)",
+          "Xamarin.JSpecify": "1.0.0.7",
+          "Xamarin.Kotlin.StdLib": "2.4.0.1"
+        }
       },
       "Xamarin.AndroidX.Media3.Database": {
         "type": "Direct",
@@ -95,6 +118,27 @@
           "Xamarin.AndroidX.Annotation.Experimental": "1.6.0.1",
           "Xamarin.AndroidX.Core": "1.19.1",
           "Xamarin.JSpecify": "1.0.1"
+        }
+      },
+      "Xamarin.GooglePlayServices.Code.Scanner": {
+        "type": "Direct",
+        "requested": "[*, )",
+        "resolved": "116.1.0.18",
+        "contentHash": "jo/q6NSH7a0JduH/m3qtRpDKq+sbMv19sJysGX29eqozNBbrO+XwbC+i/bOcjJiR0OQ/VZaso/VSMsI+72KRFw==",
+        "dependencies": {
+          "Xamarin.AndroidX.Activity": "1.13.0.1",
+          "Xamarin.Build.Download": "0.11.4",
+          "Xamarin.Firebase.Components": "120.0.0",
+          "Xamarin.Firebase.Encoders": "118.0.0",
+          "Xamarin.Firebase.Encoders.JSON": "119.0.0",
+          "Xamarin.Google.Android.DataTransport.TransportApi": "5.0.0",
+          "Xamarin.Google.Android.DataTransport.TransportBackendCct": "5.0.0",
+          "Xamarin.Google.Android.DataTransport.TransportRuntime": "5.0.0",
+          "Xamarin.Google.MLKit.BarcodeScanning.Common": "117.0.0.23",
+          "Xamarin.Google.MLKit.Common": "118.11.0.10",
+          "Xamarin.GooglePlayServices.Base": "118.11.1.1",
+          "Xamarin.GooglePlayServices.Basement": "118.12.1",
+          "Xamarin.GooglePlayServices.Tasks": "118.4.1.4"
         }
       },
       "YoutubeExplode": {
@@ -312,32 +356,34 @@
       },
       "Xamarin.AndroidX.Activity": {
         "type": "Transitive",
-        "resolved": "1.10.1.3",
-        "contentHash": "qxmO45ZQ8XyvKVK+pI4PdI8DngsyTt+HOkZ7GtvULbI77CSvD/c88rjyCMmG/wtpl1dErtt64IgIOx8qgKf2vQ==",
+        "resolved": "1.13.0.1",
+        "contentHash": "W2Tvk9UOvP6i/cCJrv0vQyAFzaxejfzSQDvjj9BoHtbM7fCVSXUngHTSaWptRcgUQQJyRNmKmTJ2YipndCZijw==",
         "dependencies": {
-          "Xamarin.AndroidX.Annotation": "1.9.1.5",
-          "Xamarin.AndroidX.Core.Core.Ktx": "1.16.0.3",
-          "Xamarin.AndroidX.Core.ViewTree": "1.0.0.3",
-          "Xamarin.AndroidX.Lifecycle.Common": "2.9.2.1",
-          "Xamarin.AndroidX.Lifecycle.Runtime": "2.9.2.1",
-          "Xamarin.AndroidX.Lifecycle.ViewModel": "2.9.2.1",
-          "Xamarin.AndroidX.Lifecycle.ViewModelSavedState": "2.9.2.1",
-          "Xamarin.AndroidX.ProfileInstaller.ProfileInstaller": "1.4.1.5",
-          "Xamarin.AndroidX.SavedState": "1.3.1.1",
-          "Xamarin.AndroidX.Tracing.Tracing": "1.3.0.1",
-          "Xamarin.Kotlin.StdLib": "2.2.0.1",
-          "Xamarin.KotlinX.Coroutines.Core": "1.10.2.1"
+          "Xamarin.AndroidX.Annotation": "1.10.0.1",
+          "Xamarin.AndroidX.Core.Core.Ktx": "1.19.0.1",
+          "Xamarin.AndroidX.Core.ViewTree": "1.0.0.6",
+          "Xamarin.AndroidX.Lifecycle.Common": "2.11.0.1",
+          "Xamarin.AndroidX.Lifecycle.Runtime": "2.11.0.1",
+          "Xamarin.AndroidX.Lifecycle.ViewModel": "2.11.0.1",
+          "Xamarin.AndroidX.Lifecycle.ViewModelSavedState": "2.11.0.1",
+          "Xamarin.AndroidX.NavigationEvent": "1.1.2.1",
+          "Xamarin.AndroidX.ProfileInstaller.ProfileInstaller": "1.4.1.8",
+          "Xamarin.AndroidX.SavedState": "1.5.0.1",
+          "Xamarin.AndroidX.Tracing.Tracing": "1.3.0.4",
+          "Xamarin.Kotlin.StdLib": "2.4.0.1",
+          "Xamarin.KotlinX.Coroutines.Core": "1.11.0.1"
         }
       },
       "Xamarin.AndroidX.Activity.Ktx": {
         "type": "Transitive",
-        "resolved": "1.10.1.3",
-        "contentHash": "ud+WuRyHS6YUZdN7yS6l2FXWqZQFJiDQeRIco0A4eIeNCf47/pK68zo/kIYKeIEVt5VFqh/KJj9SZ92sMCRoHQ==",
+        "resolved": "1.13.0.1",
+        "contentHash": "AkTwDqRiW5crMK5uR2524uiXFjTm3xReseSXkW6waL/DRPgchwTF6WzB29kUF9jYaw9WjltlSqE2oIiWyZY2Fg==",
         "dependencies": {
-          "Xamarin.AndroidX.Activity": "[1.10.1.3, 1.10.2)",
-          "Xamarin.AndroidX.Lifecycle.Runtime.Ktx": "2.9.2.1",
-          "Xamarin.AndroidX.Lifecycle.ViewModel.Ktx": "2.9.2.1",
-          "Xamarin.AndroidX.SavedState.SavedState.Ktx": "1.3.1.1"
+          "Xamarin.AndroidX.Activity": "[1.13.0.1, 1.13.1)",
+          "Xamarin.AndroidX.Lifecycle.Runtime.Ktx": "2.11.0.1",
+          "Xamarin.AndroidX.Lifecycle.ViewModel.Ktx": "2.11.0.1",
+          "Xamarin.AndroidX.SavedState.SavedState.Ktx": "1.5.0.1",
+          "Xamarin.Kotlin.StdLib": "2.4.0.1"
         }
       },
       "Xamarin.AndroidX.Annotation": {
@@ -367,38 +413,41 @@
       },
       "Xamarin.AndroidX.AppCompat": {
         "type": "Transitive",
-        "resolved": "1.7.1.1",
-        "contentHash": "Y7A52/ECKbqNRnVCJhgBajrcKxuxJPpcTKiVjcHUUfisplPndUbaYw0Bkj8FIsrQAdTzinJmGHHul8RVWLmhew==",
+        "resolved": "1.8.0",
+        "contentHash": "0hqI9BEOfZpp3JBBrPZi/rMJjA79P8sKmuV63CE6VLpB2PLvbLZDAnOU1xQ4NO3/6Dxr95ce/Zpm0jijtFepuw==",
         "dependencies": {
-          "Xamarin.AndroidX.Activity": "1.10.1.3",
-          "Xamarin.AndroidX.Annotation": "1.9.1.5",
-          "Xamarin.AndroidX.AppCompat.AppCompatResources": "[1.7.1.1, 1.7.2)",
-          "Xamarin.AndroidX.Collection": "1.5.0.3",
-          "Xamarin.AndroidX.Core": "1.16.0.3",
-          "Xamarin.AndroidX.Core.Core.Ktx": "1.16.0.3",
-          "Xamarin.AndroidX.CursorAdapter": "1.0.0.34",
-          "Xamarin.AndroidX.DrawerLayout": "1.2.0.18",
-          "Xamarin.AndroidX.Emoji2": "1.5.0.6",
-          "Xamarin.AndroidX.Emoji2.ViewsHelper": "1.5.0.6",
-          "Xamarin.AndroidX.Fragment": "1.8.8.1",
-          "Xamarin.AndroidX.Lifecycle.Runtime": "2.9.2.1",
-          "Xamarin.AndroidX.Lifecycle.ViewModel": "2.9.2.1",
-          "Xamarin.AndroidX.ProfileInstaller.ProfileInstaller": "1.4.1.5",
-          "Xamarin.AndroidX.ResourceInspection.Annotation": "1.0.1.22",
-          "Xamarin.AndroidX.SavedState": "1.3.1.1",
-          "Xamarin.Kotlin.StdLib": "2.2.0.1"
+          "Xamarin.AndroidX.Activity": "1.13.0.1",
+          "Xamarin.AndroidX.Annotation": "1.10.0.1",
+          "Xamarin.AndroidX.AppCompat.AppCompatResources": "[1.8.0, 1.8.1)",
+          "Xamarin.AndroidX.Collection": "1.6.0.1",
+          "Xamarin.AndroidX.Core": "1.19.0.1",
+          "Xamarin.AndroidX.Core.Core.Ktx": "1.19.0.1",
+          "Xamarin.AndroidX.CursorAdapter": "1.0.0.37",
+          "Xamarin.AndroidX.DrawerLayout": "1.2.0.21",
+          "Xamarin.AndroidX.Emoji2": "1.6.0.3",
+          "Xamarin.AndroidX.Emoji2.ViewsHelper": "1.6.0.3",
+          "Xamarin.AndroidX.Fragment": "1.9.0",
+          "Xamarin.AndroidX.Lifecycle.Runtime": "2.11.0.1",
+          "Xamarin.AndroidX.Lifecycle.ViewModel": "2.11.0.1",
+          "Xamarin.AndroidX.ProfileInstaller.ProfileInstaller": "1.4.1.8",
+          "Xamarin.AndroidX.ResourceInspection.Annotation": "1.0.1.25",
+          "Xamarin.AndroidX.SavedState": "1.5.0.1",
+          "Xamarin.JSpecify": "1.0.0.7",
+          "Xamarin.Kotlin.StdLib": "2.4.0.1"
         }
       },
       "Xamarin.AndroidX.AppCompat.AppCompatResources": {
         "type": "Transitive",
-        "resolved": "1.7.1.1",
-        "contentHash": "m56iEdeLK5yf5utSIY6UtmGRxC+VhjUuXRauyQynC9YCPzVjm/cYK4QLbSrjUVyxjjxpL/u6Np7cx9KxfAD/Ug==",
+        "resolved": "1.8.0",
+        "contentHash": "kx/1iiY/AzqTMB+wcEbllwOPvsJA/PfGBKSYb9lXYzFV8TNIHTHDUYMFznJWXnMSOGoIq5yoODF2xANeYmlmyw==",
         "dependencies": {
-          "Xamarin.AndroidX.Annotation": "1.9.1.5",
-          "Xamarin.AndroidX.Collection": "1.5.0.3",
-          "Xamarin.AndroidX.Core": "1.16.0.3",
-          "Xamarin.AndroidX.VectorDrawable": "1.2.0.8",
-          "Xamarin.AndroidX.VectorDrawable.Animated": "1.2.0.8"
+          "Xamarin.AndroidX.Annotation": "1.10.0.1",
+          "Xamarin.AndroidX.Collection": "1.6.0.1",
+          "Xamarin.AndroidX.Core": "1.19.0.1",
+          "Xamarin.AndroidX.VectorDrawable": "1.2.0.11",
+          "Xamarin.AndroidX.VectorDrawable.Animated": "1.2.0.11",
+          "Xamarin.JSpecify": "1.0.0.7",
+          "Xamarin.Kotlin.StdLib": "2.4.0.1"
         }
       },
       "Xamarin.AndroidX.Arch.Core.Common": {
@@ -442,30 +491,38 @@
       },
       "Xamarin.AndroidX.Collection": {
         "type": "Transitive",
-        "resolved": "1.6.0.1",
-        "contentHash": "2KWXJOSjKTcJRIUrayYj5Kic+UP7TsTCieDBgiyImMhft5cEvdHUJjhseH7WIrKRVkpNoj5PAIlZgRimVSbayA==",
+        "resolved": "1.7.0",
+        "contentHash": "WK9qFOJSM/ekSxj5F8w01Lf9yvVxCaf/ZzTtZMdyBt+sORJbaxEJzX3W97ivx23hknz++/2Ge45Zkznw623AJA==",
         "dependencies": {
-          "Xamarin.AndroidX.Annotation": "1.10.0.1",
-          "Xamarin.AndroidX.Collection.Jvm": "1.6.0.1",
-          "Xamarin.Kotlin.StdLib": "2.4.0.1"
+          "Xamarin.AndroidX.Annotation": "1.11.0",
+          "Xamarin.AndroidX.Collection.Jvm": "1.7.0",
+          "Xamarin.Kotlin.StdLib": "2.4.21"
         }
       },
       "Xamarin.AndroidX.Collection.Jvm": {
         "type": "Transitive",
-        "resolved": "1.6.0.1",
-        "contentHash": "qmUjU7y9SOuhBwVOVtsJogWE8xuDQIRGN+IQtL+JK4du6BDKrpY4sKSBaPH//+9SAzo+l6V8EgGXd/KhJQM0dg==",
+        "resolved": "1.7.0",
+        "contentHash": "Ob4VHDbTOrdZ7/9VUp7q5fZtAAQRsQKhiBxSgSCYUQ2NiE2JApxnCvK1iFY2dilyjLEerOb4Q0giey36aA9jqQ==",
         "dependencies": {
-          "Xamarin.AndroidX.Annotation.Jvm": "1.10.0.1",
-          "Xamarin.JSpecify": "1.0.0.7",
+          "Xamarin.AndroidX.Annotation.Jvm": "1.11.0",
+          "Xamarin.JSpecify": "1.0.1",
+          "Xamarin.Kotlin.StdLib": "2.4.21"
+        }
+      },
+      "Xamarin.AndroidX.Compose.Runtime.Annotation": {
+        "type": "Transitive",
+        "resolved": "1.11.3.1",
+        "contentHash": "IP+ct5uaVhAp0f2Spe62kXgaoGwLuogBeG42q5ta6Nj7mQlHgxetJC5dwauMXjKnT8hwoZthpP4lvagpCZZdnA==",
+        "dependencies": {
           "Xamarin.Kotlin.StdLib": "2.4.0.1"
         }
       },
-      "Xamarin.AndroidX.Collection.Ktx": {
+      "Xamarin.AndroidX.Compose.Runtime.Annotation.Android": {
         "type": "Transitive",
-        "resolved": "1.5.0.3",
-        "contentHash": "bvwOVJd8XogrMJdXbnbWUWjWrRt7UMv+heOPAP2AqFaxUmt63mxYa4Lbx0Dd+qNcg42KtBtxC+1h02xBMl6Yyw==",
+        "resolved": "1.11.3.1",
+        "contentHash": "NCz5fp215Nj4lE6SQd8EXjJ6vTztoLCa3rtrOYmb39Tlv96NdDNHTR/jl5ARL8+RjcLuwxwL/q1Na1aVPjFDGA==",
         "dependencies": {
-          "Xamarin.AndroidX.Collection.Jvm": "[1.5.0.3, 1.5.1)"
+          "Xamarin.Kotlin.StdLib": "2.4.0.1"
         }
       },
       "Xamarin.AndroidX.Concurrent.Futures": {
@@ -532,10 +589,10 @@
       },
       "Xamarin.AndroidX.Core.Core.Ktx": {
         "type": "Transitive",
-        "resolved": "1.19.0.1",
-        "contentHash": "oYMa8qwe+Rs4v3Rs1SXA0UJ3DLyFWJtpjwSeFeh1+jlS+SF1xHbOt9G5zKqz193zPP+mDJkaYmdJpv8ahhAjlA==",
+        "resolved": "1.19.1",
+        "contentHash": "fBhkwFM06UG7b5YI5MSeyc8D670aDl/J1XmudtCS1d29nneJbtZWSkpF6AhgFtzJAU8IbdU5eTWzwzA2j0HBew==",
         "dependencies": {
-          "Xamarin.AndroidX.Core": "1.19.0.1",
+          "Xamarin.AndroidX.Core": "1.19.1",
           "Xamarin.Kotlin.StdLib": "2.4.0.1"
         }
       },
@@ -549,10 +606,10 @@
       },
       "Xamarin.AndroidX.CursorAdapter": {
         "type": "Transitive",
-        "resolved": "1.0.0.34",
-        "contentHash": "V5wppzsP48BFihhrxTF37u2v4bE9Szv9Az1J0naYhSYuTPH46GbQTb/5X5I6/6PkkhPymvTD4ZYohTl4gCgFnQ==",
+        "resolved": "1.0.0.37",
+        "contentHash": "tZxKuVjw9HwxSSVyhxVw4Hs+YRNHbLwpu+5QpSq6RCjY7NVNoHeLklytntBVuDY2EUKOuR2hSrBRhcgijfrxXg==",
         "dependencies": {
-          "Xamarin.AndroidX.Annotation": "1.9.1.5"
+          "Xamarin.AndroidX.Annotation": "1.10.0.1"
         }
       },
       "Xamarin.AndroidX.CustomView": {
@@ -577,12 +634,12 @@
       },
       "Xamarin.AndroidX.DrawerLayout": {
         "type": "Transitive",
-        "resolved": "1.2.0.18",
-        "contentHash": "W00iYqmTg+wUrFQjepBppIlUDLMIeBkPvghHxJ0u4N/dLCeIjG0ZZQOQOk5ZTMX4pmQu3vhMUWLBpD6ZEMWL2A==",
+        "resolved": "1.2.0.21",
+        "contentHash": "BIvdnKMHI6JFPpApPBjL5/inu/L0wU88bKMDZOE+fnIAob0Qz4ZxyynSJJkC8D2dw2mVITYcAJxXK7zPkas3rg==",
         "dependencies": {
-          "Xamarin.AndroidX.Annotation": "1.9.1.5",
-          "Xamarin.AndroidX.Core": "1.16.0.3",
-          "Xamarin.AndroidX.CustomView": "1.2.0.1"
+          "Xamarin.AndroidX.Annotation": "1.10.0.1",
+          "Xamarin.AndroidX.Core": "1.19.0.1",
+          "Xamarin.AndroidX.CustomView": "1.2.0.4"
         }
       },
       "Xamarin.AndroidX.DynamicAnimation": {
@@ -597,24 +654,26 @@
       },
       "Xamarin.AndroidX.Emoji2": {
         "type": "Transitive",
-        "resolved": "1.5.0.6",
-        "contentHash": "ZCk12ZnFLzzaGL4iNZpR+APGEVzEzN++VynBKcpEfU9mFARSb6wZPjY6/Zyk4uNRBSsfNdNlwg3M94DRJihXvQ==",
+        "resolved": "1.6.0.3",
+        "contentHash": "Pb603fbsfvfqbLHrFyn0deReLxb4gJMzBnSXRuuJrh2VL9TcOeNQ7WgpLa0QGJ0Z+3b6iuQhfnd6vNZ7fvYg5w==",
         "dependencies": {
-          "Xamarin.AndroidX.Annotation": "1.9.1.5",
-          "Xamarin.AndroidX.Collection": "1.5.0.3",
-          "Xamarin.AndroidX.Core": "1.16.0.3",
-          "Xamarin.AndroidX.Lifecycle.Process": "2.9.2.1",
-          "Xamarin.AndroidX.Startup.StartupRuntime": "1.2.0.5"
+          "Xamarin.AndroidX.Annotation": "1.10.0.1",
+          "Xamarin.AndroidX.Collection": "1.6.0.1",
+          "Xamarin.AndroidX.Core": "1.19.0.1",
+          "Xamarin.AndroidX.Lifecycle.Process": "2.11.0.1",
+          "Xamarin.AndroidX.Startup.StartupRuntime": "1.2.0.8",
+          "Xamarin.JSpecify": "1.0.0.7"
         }
       },
       "Xamarin.AndroidX.Emoji2.ViewsHelper": {
         "type": "Transitive",
-        "resolved": "1.5.0.6",
-        "contentHash": "k8EvnbkTShNQfdEwmqkqAw8jSw5zc0Gid6ZVhDbhDjkAg+4VIQ+APX8jw41cAQAvxNold+LUyowGxUth2Z7GmA==",
+        "resolved": "1.6.0.3",
+        "contentHash": "gVKEntE5UctFDeszUM+/+JVyqiyNkVyRyKXlf27/qUjPV5BzTVCx2JG2xL5C5hYNDQ+XiqKMEA35P+q9hZD+MQ==",
         "dependencies": {
-          "Xamarin.AndroidX.Collection": "1.5.0.3",
-          "Xamarin.AndroidX.Core": "1.16.0.3",
-          "Xamarin.AndroidX.Emoji2": "[1.5.0.6, 1.5.1)"
+          "Xamarin.AndroidX.Collection": "1.6.0.1",
+          "Xamarin.AndroidX.Core": "1.19.0.1",
+          "Xamarin.AndroidX.Emoji2": "[1.6.0.3, 1.6.1)",
+          "Xamarin.JSpecify": "1.0.0.7"
         }
       },
       "Xamarin.AndroidX.ExifInterface": {
@@ -628,38 +687,27 @@
       },
       "Xamarin.AndroidX.Fragment": {
         "type": "Transitive",
-        "resolved": "1.8.8.1",
-        "contentHash": "XVQkfdzhTM4zxc7VbT8ROnkh2zQgx2rgWgsGuFwzfJPLLAqPkL/trKBYp7VL7Hulb6HPau5o4Ds0hiVgM8ODyw==",
+        "resolved": "1.9.1",
+        "contentHash": "V4GVCNvmvmNtHAOIRtmtv5u7uzYCrpauY4eWOBMGFqnCSgphlO6COMY2mfJq5xzD4E4084GWRBd8Djz5tYHOBQ==",
         "dependencies": {
-          "Xamarin.AndroidX.Activity": "1.10.1.3",
-          "Xamarin.AndroidX.Annotation": "1.9.1.5",
-          "Xamarin.AndroidX.Annotation.Experimental": "1.5.1.1",
-          "Xamarin.AndroidX.Collection": "1.5.0.3",
-          "Xamarin.AndroidX.Core.Core.Ktx": "1.16.0.3",
-          "Xamarin.AndroidX.Lifecycle.LiveData.Core": "2.9.2.1",
-          "Xamarin.AndroidX.Lifecycle.Runtime": "2.9.2.1",
-          "Xamarin.AndroidX.Lifecycle.ViewModel": "2.9.2.1",
-          "Xamarin.AndroidX.Lifecycle.ViewModelSavedState": "2.9.2.1",
-          "Xamarin.AndroidX.Loader": "1.1.0.34",
-          "Xamarin.AndroidX.ProfileInstaller.ProfileInstaller": "1.4.1.5",
-          "Xamarin.AndroidX.SavedState": "1.3.1.1",
-          "Xamarin.AndroidX.ViewPager": "1.1.0.4",
-          "Xamarin.Kotlin.StdLib": "2.2.0.1"
-        }
-      },
-      "Xamarin.AndroidX.Fragment.Ktx": {
-        "type": "Transitive",
-        "resolved": "1.8.8.1",
-        "contentHash": "P7aRXF5epXm4FYnBA4keKXHFzWOBxdfhHxcL1FGSLNT2szNhoChYhYza3VIShPuo+pfFm6m/Tk2tcwf26mjgkw==",
-        "dependencies": {
-          "Xamarin.AndroidX.Activity.Ktx": "1.10.1.3",
-          "Xamarin.AndroidX.Collection.Ktx": "1.5.0.3",
-          "Xamarin.AndroidX.Core.Core.Ktx": "1.16.0.3",
-          "Xamarin.AndroidX.Fragment": "[1.8.8.1, 1.8.9)",
-          "Xamarin.AndroidX.Lifecycle.LiveData.Core.Ktx": "2.9.2.1",
-          "Xamarin.AndroidX.Lifecycle.ViewModel.Ktx": "2.9.2.1",
-          "Xamarin.AndroidX.SavedState.SavedState.Ktx": "1.3.1.1",
-          "Xamarin.Kotlin.StdLib": "2.2.0.1"
+          "Xamarin.AndroidX.Activity.Ktx": "1.13.0.1",
+          "Xamarin.AndroidX.Annotation": "1.11.0",
+          "Xamarin.AndroidX.Annotation.Experimental": "1.6.0.1",
+          "Xamarin.AndroidX.Arch.Core.Common": "2.2.0.21",
+          "Xamarin.AndroidX.Collection": "1.6.0.1",
+          "Xamarin.AndroidX.Core.Core.Ktx": "1.19.1",
+          "Xamarin.AndroidX.Lifecycle.Common": "2.11.0.1",
+          "Xamarin.AndroidX.Lifecycle.LiveData.Core": "2.11.0.1",
+          "Xamarin.AndroidX.Lifecycle.Runtime": "2.11.0.1",
+          "Xamarin.AndroidX.Lifecycle.ViewModel.Ktx": "2.11.0.1",
+          "Xamarin.AndroidX.Lifecycle.ViewModelSavedState": "2.11.0.1",
+          "Xamarin.AndroidX.Loader": "1.2.0",
+          "Xamarin.AndroidX.ProfileInstaller.ProfileInstaller": "1.4.1.8",
+          "Xamarin.AndroidX.SavedState": "1.5.0.1",
+          "Xamarin.AndroidX.Tracing.Tracing": "2.0.3",
+          "Xamarin.AndroidX.ViewPager": "1.1.0.7",
+          "Xamarin.JSpecify": "1.0.1",
+          "Xamarin.Kotlin.StdLib": "2.4.0.1"
         }
       },
       "Xamarin.AndroidX.Interpolator": {
@@ -706,18 +754,6 @@
           "Xamarin.KotlinX.Coroutines.Core": "1.10.2.1"
         }
       },
-      "Xamarin.AndroidX.Lifecycle.LiveData.Core": {
-        "type": "Transitive",
-        "resolved": "2.9.2.1",
-        "contentHash": "dnQv9+I/lPhf5LWBKa6jhS18zp5RGbjOinie2tlU+x/BWKiekmgy9gXcGizFUtPdUdLjsUtUZMHr2HwBhPtbvw==",
-        "dependencies": {
-          "Xamarin.AndroidX.Arch.Core.Common": "2.2.0.18",
-          "Xamarin.AndroidX.Arch.Core.Runtime": "2.2.0.18",
-          "Xamarin.AndroidX.Lifecycle.Common": "[2.9.2.1, 2.9.3)",
-          "Xamarin.JSpecify": "1.0.0.4",
-          "Xamarin.Kotlin.StdLib": "2.2.0.1"
-        }
-      },
       "Xamarin.AndroidX.Lifecycle.LiveData.Core.Ktx": {
         "type": "Transitive",
         "resolved": "2.9.2.1",
@@ -729,13 +765,13 @@
       },
       "Xamarin.AndroidX.Lifecycle.Process": {
         "type": "Transitive",
-        "resolved": "2.9.2.1",
-        "contentHash": "VCsPE95U0N9CsiC4fSiKZVaRFXaM8dYuoqCQg63vnw/xOfX48dAVX18FMVTDBUbNsgxMhp2JrAKazu/Sw47G0w==",
+        "resolved": "2.11.0.1",
+        "contentHash": "vQbEwTh0oOhmGgJUx6zobjLl6ZEvFfEL9ZTsmQAovOdtvJvrQb/9bAqTxRgO81pOP8b3ZFiwISl5b1yd2hkKXw==",
         "dependencies": {
-          "Xamarin.AndroidX.Annotation": "1.9.1.5",
-          "Xamarin.AndroidX.Lifecycle.Runtime": "[2.9.2.1, 2.9.3)",
-          "Xamarin.AndroidX.Startup.StartupRuntime": "1.2.0.5",
-          "Xamarin.Kotlin.StdLib": "2.2.0.1"
+          "Xamarin.AndroidX.Annotation": "1.10.0.1",
+          "Xamarin.AndroidX.Lifecycle.Runtime": "[2.11.0.1, 2.11.1)",
+          "Xamarin.AndroidX.Startup.StartupRuntime": "1.2.0.8",
+          "Xamarin.Kotlin.StdLib": "2.4.0.1"
         }
       },
       "Xamarin.AndroidX.Lifecycle.Runtime": {
@@ -770,24 +806,24 @@
       },
       "Xamarin.AndroidX.Lifecycle.Runtime.Ktx": {
         "type": "Transitive",
-        "resolved": "2.9.2.1",
-        "contentHash": "CH2eVOugIKpyAOOrnCdF04baCjrPUfs3vkZNVB1Z0VeLfGT8NbVjP6IknjteZNVCqWy/22JNyKcp4wuMRaYVig==",
+        "resolved": "2.11.0.1",
+        "contentHash": "8UdS0bEhQi+iycaJOkTzcTLgYS9wyOAlNSNsntCcimJFJ3VS6UvUDue4LzFmMmZQK/DdVesOQmFe1wdU49gZyw==",
         "dependencies": {
-          "Xamarin.AndroidX.Annotation": "1.9.1.5",
-          "Xamarin.AndroidX.Lifecycle.Runtime": "[2.9.2.1, 2.9.3)",
-          "Xamarin.AndroidX.Lifecycle.Runtime.Ktx.Android": "2.9.2.1",
-          "Xamarin.Kotlin.StdLib": "2.2.0.1"
+          "Xamarin.AndroidX.Annotation": "1.10.0.1",
+          "Xamarin.AndroidX.Lifecycle.Runtime": "[2.11.0.1, 2.11.1)",
+          "Xamarin.AndroidX.Lifecycle.Runtime.Ktx.Android": "2.11.0.1",
+          "Xamarin.Kotlin.StdLib": "2.4.0.1"
         }
       },
       "Xamarin.AndroidX.Lifecycle.Runtime.Ktx.Android": {
         "type": "Transitive",
-        "resolved": "2.9.2.1",
-        "contentHash": "Lz877w1/XEAZPfO6Yn0U1ujU+NCGDjOGm5at6Y9s5eIzcgyJo/iTEFjqLCt+X1FXJ8kDcdFP3RvN0f4wQ+v12w==",
+        "resolved": "2.11.0.1",
+        "contentHash": "ESaAcWSSHhbJRJNUJJfd76WDIvlVIx9qezZ6v76f48BnpBA5MDBX0FiWiwoCYtXjTRpLABO/vaJkNED+H0oUPg==",
         "dependencies": {
-          "Xamarin.AndroidX.Annotation.Jvm": "1.9.1.5",
-          "Xamarin.AndroidX.Lifecycle.Runtime.Android": "[2.9.2.1, 2.9.3)",
-          "Xamarin.Kotlin.StdLib": "2.2.0.1",
-          "Xamarin.KotlinX.Coroutines.Android": "1.10.2.1"
+          "Xamarin.AndroidX.Annotation.Jvm": "1.10.0.1",
+          "Xamarin.AndroidX.Lifecycle.Runtime.Android": "[2.11.0.1, 2.11.1)",
+          "Xamarin.Kotlin.StdLib": "2.4.0.1",
+          "Xamarin.KotlinX.Coroutines.Android": "1.11.0.1"
         }
       },
       "Xamarin.AndroidX.Lifecycle.Service": {
@@ -801,79 +837,86 @@
       },
       "Xamarin.AndroidX.Lifecycle.ViewModel": {
         "type": "Transitive",
-        "resolved": "2.9.2.1",
-        "contentHash": "NsrUSK8s5q/31HgiCA6d+Bg93LgvYzSmMAVPQbHmRKM694D6RXlZkd0P1nUk+M40uC4WigSKmJeq6bjLroJFTg==",
+        "resolved": "2.11.0.1",
+        "contentHash": "XhweDAL6Gehaep9XhmrJCC5y4xNsHAR1+yWcvjreRnLWbSFVc8+qcBRI6emvYC6pzb0y2XjhFaFYEbgmJi3cNA==",
         "dependencies": {
-          "Xamarin.AndroidX.Annotation": "1.9.1.5",
-          "Xamarin.AndroidX.Lifecycle.ViewModel.Android": "2.9.2.1",
-          "Xamarin.Kotlin.StdLib": "2.2.0.1",
-          "Xamarin.KotlinX.Coroutines.Core": "1.10.2.1"
+          "Xamarin.AndroidX.Annotation": "1.10.0.1",
+          "Xamarin.AndroidX.Collection": "1.6.0.1",
+          "Xamarin.AndroidX.Lifecycle.ViewModel.Android": "2.11.0.1",
+          "Xamarin.Kotlin.StdLib": "2.4.0.1",
+          "Xamarin.KotlinX.AtomicFU": "0.33.0.1",
+          "Xamarin.KotlinX.Coroutines.Core": "1.11.0.1"
         }
       },
       "Xamarin.AndroidX.Lifecycle.ViewModel.Android": {
         "type": "Transitive",
-        "resolved": "2.9.2.1",
-        "contentHash": "eyKWxB0alV+DNWZS3m7rRQxaCR7twRBkbr8N6OIL4p/xq3SIgLCXD+uWoF4cSlRtooaSjasJMlDnZNcbVJplAQ==",
+        "resolved": "2.11.0.1",
+        "contentHash": "Yy0/eissXgeHSeyL6x4qeB4XbUy6H007c4xHMtpCP2ujhV7smebva2RbwMB4ikTAON/C715amv1mVfVeo3/JEA==",
         "dependencies": {
-          "Xamarin.AndroidX.Annotation.Jvm": "1.9.1.5",
-          "Xamarin.AndroidX.Core.ViewTree": "1.0.0.3",
-          "Xamarin.Kotlin.StdLib": "2.2.0.1",
-          "Xamarin.KotlinX.Coroutines.Android": "1.10.2.1",
-          "Xamarin.KotlinX.Coroutines.Core.Jvm": "1.10.2.1"
+          "Xamarin.AndroidX.Annotation.Jvm": "1.10.0.1",
+          "Xamarin.AndroidX.Collection.Jvm": "1.6.0.1",
+          "Xamarin.AndroidX.Core.ViewTree": "1.0.0.6",
+          "Xamarin.Kotlin.StdLib": "2.4.0.1",
+          "Xamarin.KotlinX.Coroutines.Android": "1.11.0.1",
+          "Xamarin.KotlinX.Coroutines.Core": "1.11.0.1"
         }
       },
       "Xamarin.AndroidX.Lifecycle.ViewModel.Ktx": {
         "type": "Transitive",
-        "resolved": "2.9.2.1",
-        "contentHash": "YisJfMfjXE7nv9NQnzYatRkzROh4PCy3oLPCt6jBD73YWalk4BPOVm7bhkuqaJfnhVtKDuogHuB8BsOX2GlFow==",
+        "resolved": "2.11.0.1",
+        "contentHash": "aQJgYxeVM1qehV6TYfeHMyVIQFW+kZoEHd/DF3QEvxiSzsjjzUFv4kv0fCDR4AzUB9+Fet5vgq/lSDZcT7x1ww==",
         "dependencies": {
-          "Xamarin.AndroidX.Lifecycle.ViewModel": "[2.9.2.1, 2.9.3)",
-          "Xamarin.Kotlin.StdLib": "2.2.0.1",
-          "Xamarin.KotlinX.Coroutines.Android": "1.10.2.1"
+          "Xamarin.AndroidX.Lifecycle.ViewModel": "[2.11.0.1, 2.11.1)",
+          "Xamarin.Kotlin.StdLib": "2.4.0.1",
+          "Xamarin.KotlinX.Coroutines.Android": "1.11.0.1"
         }
       },
       "Xamarin.AndroidX.Lifecycle.ViewModelSavedState": {
         "type": "Transitive",
-        "resolved": "2.9.2.1",
-        "contentHash": "fUwB+NA4O/HgvlJNaoSa6XuhpLd9k9vwSnQSZKx9z1PPEzX3ChYLmIOdZQc9DzcRZoem+AdL86ChXyCQkYS4YA==",
+        "resolved": "2.11.0.1",
+        "contentHash": "vjN7bimU3WXfJc12fN5uQV1X2iYbFiB7b46v2i7N4qpCHgnkP/3Ae2fY+7OPEMsLu32N/keO8ZWGX52mGb4ZQw==",
         "dependencies": {
-          "Xamarin.AndroidX.Annotation": "1.9.1.5",
-          "Xamarin.AndroidX.Lifecycle.Common": "[2.9.2.1, 2.9.3)",
-          "Xamarin.AndroidX.Lifecycle.ViewModel": "[2.9.2.1, 2.9.3)",
-          "Xamarin.AndroidX.Lifecycle.ViewModelSavedState.Android": "2.9.2.1",
-          "Xamarin.AndroidX.SavedState": "1.3.1.1",
-          "Xamarin.Kotlin.StdLib": "2.2.0.1",
-          "Xamarin.KotlinX.Coroutines.Core": "1.10.2.1",
-          "Xamarin.KotlinX.Serialization.Core": "1.9.0.1"
+          "Xamarin.AndroidX.Annotation": "1.10.0.1",
+          "Xamarin.AndroidX.Collection": "1.6.0.1",
+          "Xamarin.AndroidX.Lifecycle.Common": "[2.11.0.1, 2.11.1)",
+          "Xamarin.AndroidX.Lifecycle.ViewModel": "[2.11.0.1, 2.11.1)",
+          "Xamarin.AndroidX.Lifecycle.ViewModelSavedState.Android": "2.11.0.1",
+          "Xamarin.AndroidX.SavedState": "1.5.0.1",
+          "Xamarin.Kotlin.StdLib": "2.4.0.1",
+          "Xamarin.KotlinX.Coroutines.Core": "1.11.0.1",
+          "Xamarin.KotlinX.Serialization.Core": "1.11.0.1"
         }
       },
       "Xamarin.AndroidX.Lifecycle.ViewModelSavedState.Android": {
         "type": "Transitive",
-        "resolved": "2.9.2.1",
-        "contentHash": "+WoE0dnvnn0eCcSCK8IKm5L24BhCsYD6BrgMX9LqWLKVbjynzZBHz1ZkqAH5HSb1luVspwFfARYNQPSlcGyYqA==",
+        "resolved": "2.11.0.1",
+        "contentHash": "f+dRGHiNQSAYmSFi78uZ57ZqcgaRK5C6vsA7oyGCeM/yi0S29lWRX1wAlEjcaDal+XB7IE+4AT3gh4gK6RmbFg==",
         "dependencies": {
-          "Xamarin.AndroidX.Annotation.Jvm": "1.9.1.5",
-          "Xamarin.AndroidX.Core.Core.Ktx": "1.16.0.3",
-          "Xamarin.AndroidX.Lifecycle.Common": "[2.9.2.1, 2.9.3)",
-          "Xamarin.AndroidX.Lifecycle.LiveData.Core": "[2.9.2.1, 2.9.3)",
-          "Xamarin.AndroidX.Lifecycle.ViewModel": "[2.9.2.1, 2.9.3)",
-          "Xamarin.AndroidX.SavedState.SavedState.Android": "1.3.1.1",
-          "Xamarin.Kotlin.StdLib": "2.2.0.1",
-          "Xamarin.KotlinX.Coroutines.Android": "1.10.2.1",
-          "Xamarin.KotlinX.Coroutines.Core.Jvm": "1.10.2.1",
-          "Xamarin.KotlinX.Serialization.Core.Jvm": "1.9.0.1"
+          "Xamarin.AndroidX.Annotation.Jvm": "1.10.0.1",
+          "Xamarin.AndroidX.Collection.Jvm": "1.6.0.1",
+          "Xamarin.AndroidX.Core.Core.Ktx": "1.19.0.1",
+          "Xamarin.AndroidX.Lifecycle.Common.Jvm": "[2.11.0.1, 2.11.1)",
+          "Xamarin.AndroidX.Lifecycle.LiveData.Core": "[2.11.0.1, 2.11.1)",
+          "Xamarin.AndroidX.Lifecycle.ViewModel.Android": "[2.11.0.1, 2.11.1)",
+          "Xamarin.AndroidX.SavedState.SavedState.Android": "1.5.0.1",
+          "Xamarin.Kotlin.StdLib": "2.4.0.1",
+          "Xamarin.KotlinX.Coroutines.Android": "1.11.0.1",
+          "Xamarin.KotlinX.Coroutines.Core": "1.11.0.1",
+          "Xamarin.KotlinX.Serialization.Core.Jvm": "1.11.0.1"
         }
       },
       "Xamarin.AndroidX.Loader": {
         "type": "Transitive",
-        "resolved": "1.1.0.34",
-        "contentHash": "1LEi7FcyStmPGT9DB1PZrOE28Y6vF+4Vb+rGWuUrVZFV9DDwMdKNqCQZi4VGO6q7q44/bHMTnuDBvylI4x72ww==",
+        "resolved": "1.2.0",
+        "contentHash": "zwma0gs420NxTUo21P58/cqI7uZOcAJcNgXLBGrrjveOfJ4xEdVSegw8LIE0JBfjCRz9TgD4ZpRhNUUY/E9x/g==",
         "dependencies": {
-          "Xamarin.AndroidX.Annotation": "1.9.1.5",
-          "Xamarin.AndroidX.Collection": "1.5.0.3",
-          "Xamarin.AndroidX.Core": "1.16.0.3",
-          "Xamarin.AndroidX.Lifecycle.LiveData.Core": "2.9.2.1",
-          "Xamarin.AndroidX.Lifecycle.ViewModel": "2.9.2.1"
+          "Xamarin.AndroidX.Annotation": "1.10.0.1",
+          "Xamarin.AndroidX.Collection": "1.6.0.1",
+          "Xamarin.AndroidX.Core": "1.19.0.1",
+          "Xamarin.AndroidX.Lifecycle.LiveData.Core": "2.11.0.1",
+          "Xamarin.AndroidX.Lifecycle.ViewModel.Ktx": "2.11.0.1",
+          "Xamarin.JSpecify": "1.0.0.7",
+          "Xamarin.Kotlin.StdLib": "2.4.0.1"
         }
       },
       "Xamarin.AndroidX.Media": {
@@ -1041,6 +1084,34 @@
           "Xamarin.Google.Android.Material": "1.12.0.5"
         }
       },
+      "Xamarin.AndroidX.NavigationEvent": {
+        "type": "Transitive",
+        "resolved": "1.1.2.1",
+        "contentHash": "BuHoykG9rBTQg8WwXhwRl3NQPkroyksciRyuHVuYiO3gtU+M4MQwKj5JUW228yso8psjJhnhNg/79N2ExRF+og==",
+        "dependencies": {
+          "Xamarin.AndroidX.Annotation": "1.10.0.1",
+          "Xamarin.AndroidX.Collection": "1.6.0.1",
+          "Xamarin.AndroidX.Compose.Runtime.Annotation": "1.11.3.1",
+          "Xamarin.AndroidX.NavigationEvent.Android": "1.1.2.1",
+          "Xamarin.Kotlin.StdLib": "2.4.0.1",
+          "Xamarin.KotlinX.AtomicFU": "0.33.0.1",
+          "Xamarin.KotlinX.Coroutines.Core": "1.11.0.1"
+        }
+      },
+      "Xamarin.AndroidX.NavigationEvent.Android": {
+        "type": "Transitive",
+        "resolved": "1.1.2.1",
+        "contentHash": "rRcewSbsor2c/RS/kSCGvahu0boa9jvrNjLCOek8WeQJNyjhMqji7YECbv1PqT9jwHUXcx1FB4ULvjJnqVEtxQ==",
+        "dependencies": {
+          "Xamarin.AndroidX.Annotation.Jvm": "1.10.0.1",
+          "Xamarin.AndroidX.Collection.Jvm": "1.6.0.1",
+          "Xamarin.AndroidX.Compose.Runtime.Annotation.Android": "1.11.3.1",
+          "Xamarin.AndroidX.Core.ViewTree": "1.0.0.6",
+          "Xamarin.Kotlin.StdLib": "2.4.0.1",
+          "Xamarin.KotlinX.Coroutines.Android": "1.11.0.1",
+          "Xamarin.KotlinX.Coroutines.Core": "1.11.0.1"
+        }
+      },
       "Xamarin.AndroidX.ProfileInstaller.ProfileInstaller": {
         "type": "Transitive",
         "resolved": "1.4.1.8",
@@ -1067,46 +1138,49 @@
       },
       "Xamarin.AndroidX.ResourceInspection.Annotation": {
         "type": "Transitive",
-        "resolved": "1.0.1.22",
-        "contentHash": "hAD8tWKqwvKQ2bWdRthlBWntBG0zpz5MzLuX2iG2CcFFFS+kx4w7qmXjfPgTEVxHE214ctvaBtYs8r9x3b82og==",
+        "resolved": "1.0.1.25",
+        "contentHash": "0L7m/q7Ea0Q8Dx4nFK3BjtJZtcQfPs1DyziPpt7BXplj6zrf4GqKjHhneWNowr/LJxUZvxO+qx9F3/GU+ELlbA==",
         "dependencies": {
-          "Xamarin.AndroidX.Annotation": "1.9.1.5"
+          "Xamarin.AndroidX.Annotation": "1.10.0.1"
         }
       },
       "Xamarin.AndroidX.SavedState": {
         "type": "Transitive",
-        "resolved": "1.3.1.1",
-        "contentHash": "dpP5rrtROOybk/wbtS1nPh+nU2JeqUtgOccY4oxD7IYitEzqRn2cOHmbRnJ/S+C+wwUo0/At/qdLPQ4TqE8n7A==",
+        "resolved": "1.5.0.1",
+        "contentHash": "H9wF2dchEuakH4gj4vnPpjgCcZ/f3WU+g1CCO+abTmYmZs3qUYzE4nekVoqNJHQ6PNYc7kMMo7hzM97nSXmS2Q==",
         "dependencies": {
-          "Xamarin.AndroidX.Annotation": "1.9.1.5",
-          "Xamarin.AndroidX.Lifecycle.Common": "2.9.2.1",
-          "Xamarin.AndroidX.SavedState.SavedState.Android": "1.3.1.1",
-          "Xamarin.Kotlin.StdLib": "2.2.0.1",
-          "Xamarin.KotlinX.Coroutines.Core": "1.10.2.1",
-          "Xamarin.KotlinX.Serialization.Core": "1.9.0.1"
+          "Xamarin.AndroidX.Annotation": "1.10.0.1",
+          "Xamarin.AndroidX.Collection": "1.6.0.1",
+          "Xamarin.AndroidX.Lifecycle.Common": "2.11.0.1",
+          "Xamarin.AndroidX.SavedState.SavedState.Android": "1.5.0.1",
+          "Xamarin.Kotlin.StdLib": "2.4.0.1",
+          "Xamarin.KotlinX.AtomicFU": "0.33.0.1",
+          "Xamarin.KotlinX.Coroutines.Core": "1.11.0.1",
+          "Xamarin.KotlinX.Serialization.Core": "1.11.0.1"
         }
       },
       "Xamarin.AndroidX.SavedState.SavedState.Android": {
         "type": "Transitive",
-        "resolved": "1.3.1.1",
-        "contentHash": "Iej96BtfWgZvs+mAlp2p5VUXV7R2AVktYgt7XAqlnTTTaE2Ue88pyjQH7hmxKpMEtBUd+Q4TIZcEsLxn8d2GeA==",
+        "resolved": "1.5.0.1",
+        "contentHash": "7XfPayLSlP2RRYcpvvEgbQG/t/g5o/RWtAEVE+sO0NBPNJWlQ/zvEzWjH7JeZE+ttRGov78AiwKfeWVX1ptPwQ==",
         "dependencies": {
-          "Xamarin.AndroidX.Annotation.Jvm": "1.9.1.5",
-          "Xamarin.AndroidX.Core.Core.Ktx": "1.16.0.3",
-          "Xamarin.AndroidX.Core.ViewTree": "1.0.0.3",
-          "Xamarin.AndroidX.Lifecycle.Common.Jvm": "2.9.2.1",
-          "Xamarin.Kotlin.StdLib": "2.2.0.1",
-          "Xamarin.KotlinX.Coroutines.Core.Jvm": "1.10.2.1",
-          "Xamarin.KotlinX.Serialization.Core.Jvm": "1.9.0.1"
+          "Xamarin.AndroidX.Annotation.Jvm": "1.10.0.1",
+          "Xamarin.AndroidX.Collection.Jvm": "1.6.0.1",
+          "Xamarin.AndroidX.Core.Core.Ktx": "1.19.0.1",
+          "Xamarin.AndroidX.Core.ViewTree": "1.0.0.6",
+          "Xamarin.AndroidX.Lifecycle.Common.Jvm": "2.11.0.1",
+          "Xamarin.Kotlin.StdLib": "2.4.0.1",
+          "Xamarin.KotlinX.Coroutines.Core": "1.11.0.1",
+          "Xamarin.KotlinX.Serialization.Core.Jvm": "1.11.0.1"
         }
       },
       "Xamarin.AndroidX.SavedState.SavedState.Ktx": {
         "type": "Transitive",
-        "resolved": "1.3.1.1",
-        "contentHash": "/0Xaj7Cjzv4Ok6j6A3TfWWcwsOHyK9jLBQRQfaS4vNHx3kNtMVLnSyzwIto47Q1oMEC8VlFogLuSBoUpviNWbw==",
+        "resolved": "1.5.0.1",
+        "contentHash": "HkTvz6XCxJo74N2ahygnD9FA22pk5KZDt1ggUD6COfX6jq5AXS4lUxxTsUaUIIMvbu/UNOUwBuCGk+xlg6AmaQ==",
         "dependencies": {
-          "Xamarin.AndroidX.SavedState": "[1.3.1.1, 1.3.2)",
-          "Xamarin.Kotlin.StdLib": "2.2.0.1"
+          "Xamarin.AndroidX.SavedState": "[1.5.0.1, 1.5.1)",
+          "Xamarin.Kotlin.StdLib": "2.4.0.1"
         }
       },
       "Xamarin.AndroidX.Security.SecurityCrypto": {
@@ -1188,24 +1262,24 @@
       },
       "Xamarin.AndroidX.VectorDrawable": {
         "type": "Transitive",
-        "resolved": "1.2.0.8",
-        "contentHash": "bIAuUzHIp49qy7++UOBcBWfJr4akRVfapPFjg6+C+AIH08+5BExlPYx6edYII5eW22ZCZT6elCTqqI8qdl1vyA==",
+        "resolved": "1.2.0.11",
+        "contentHash": "281B3dHTUiAyLl3ewj/cHgY0Sm0KAUP4PgLRs2jbeYt+TAvSoIoIM7EXu//bnmG6erY1dIFAfbNKfHQ/yBNp2A==",
         "dependencies": {
-          "Xamarin.AndroidX.Annotation": "1.9.1.5",
-          "Xamarin.AndroidX.Collection": "1.5.0.3",
-          "Xamarin.AndroidX.Core": "1.16.0.3"
+          "Xamarin.AndroidX.Annotation": "1.10.0.1",
+          "Xamarin.AndroidX.Collection": "1.6.0.1",
+          "Xamarin.AndroidX.Core": "1.19.0.1"
         }
       },
       "Xamarin.AndroidX.VectorDrawable.Animated": {
         "type": "Transitive",
-        "resolved": "1.2.0.8",
-        "contentHash": "F1GNMpae4zF0/NOUgUIOEh+blVQ/nLO5eY2AKlFigD7wvt7wlY0wk5h6B2jwPzvFYpsPdWvZsQoI1tgmsrXT0Q==",
+        "resolved": "1.2.0.11",
+        "contentHash": "6IIN9+ShJm59mc3mEe/s3HmB1EHh3wlfyBoQj7boMbmdK0e/kcLxvcVtLFH1WfkmhyYeWwGZY3mLTryVF8mWoQ==",
         "dependencies": {
-          "Xamarin.AndroidX.Annotation": "1.9.1.5",
-          "Xamarin.AndroidX.Collection": "1.5.0.3",
-          "Xamarin.AndroidX.Core": "1.16.0.3",
-          "Xamarin.AndroidX.Interpolator": "1.0.0.34",
-          "Xamarin.AndroidX.VectorDrawable": "1.2.0.8"
+          "Xamarin.AndroidX.Annotation": "1.10.0.1",
+          "Xamarin.AndroidX.Collection": "1.6.0.1",
+          "Xamarin.AndroidX.Core": "1.19.0.1",
+          "Xamarin.AndroidX.Interpolator": "1.0.0.37",
+          "Xamarin.AndroidX.VectorDrawable": "1.2.0.11"
         }
       },
       "Xamarin.AndroidX.VersionedParcelable": {
@@ -1220,12 +1294,12 @@
       },
       "Xamarin.AndroidX.ViewPager": {
         "type": "Transitive",
-        "resolved": "1.1.0.4",
-        "contentHash": "EY90yxGRM1jfPRheLwGhP1mZfySmGRcH0pIFjdDVHBACm81z+ebffFKykZYrCb/JkTNJRiLS5ZEEwqzR5HNX8Q==",
+        "resolved": "1.1.0.7",
+        "contentHash": "O8iQpk7iyF9yIdctfT1RMq2m2paOoJ6oDhkK6EC02iQuCrv09dv7n7suS0N1a9XEL+UNzQd3ul/lCXHmsIB3QA==",
         "dependencies": {
-          "Xamarin.AndroidX.Annotation": "1.9.1.5",
-          "Xamarin.AndroidX.Core": "1.16.0.3",
-          "Xamarin.AndroidX.CustomView": "1.2.0.1"
+          "Xamarin.AndroidX.Annotation": "1.10.0.1",
+          "Xamarin.AndroidX.Core": "1.19.0.1",
+          "Xamarin.AndroidX.CustomView": "1.2.0.4"
         }
       },
       "Xamarin.AndroidX.ViewPager2": {
@@ -1274,6 +1348,95 @@
           "Xamarin.Kotlin.StdLib": "2.2.0.1"
         }
       },
+      "Xamarin.Build.Download": {
+        "type": "Transitive",
+        "resolved": "0.11.4",
+        "contentHash": "u2ROt0h6P7mfs0jbmgvmTrqU/YEpEZcf16xcHa78GSEp7fOZunNtJLCZxooeI1V5p+lrr9kYdg3Pa8FoTbgcXQ=="
+      },
+      "Xamarin.Firebase.Annotations": {
+        "type": "Transitive",
+        "resolved": "118.0.0",
+        "contentHash": "WTDaly+2bPe+hVolNcP5WFvsykcmJE1bhhH57I4AFYUqzexHfy1TNbD5rCmfpzWMoVHRmYhCTcorNjy9M9tubg==",
+        "dependencies": {
+          "Xamarin.Build.Download": "0.11.4",
+          "Xamarin.JavaX.Inject": "1.0.0.24",
+          "Xamarin.Kotlin.StdLib": "2.4.0.1"
+        }
+      },
+      "Xamarin.Firebase.Components": {
+        "type": "Transitive",
+        "resolved": "120.0.0",
+        "contentHash": "UmqcHO8Vmzfxanl5Z8dFHLIZO+sndPhHh367sm7m5f/Pm8UEpQ/FxH2fa9G2NpMcEzVbp3KGQD/FAKXS9xqdUw==",
+        "dependencies": {
+          "Xamarin.AndroidX.Annotation": "1.11.0",
+          "Xamarin.Build.Download": "0.11.4",
+          "Xamarin.Firebase.Annotations": "118.0.0",
+          "Xamarin.Google.ErrorProne.Annotations": "2.50.0.1"
+        }
+      },
+      "Xamarin.Firebase.Encoders": {
+        "type": "Transitive",
+        "resolved": "118.0.0",
+        "contentHash": "sv2mvPbJcW0OUr2cmiiHScwAAalafBINEfLqjl6LQmAR64UL/yALDv+UN/nbQKDYdGSfPn8vwK+ftVg1Aw1G3w==",
+        "dependencies": {
+          "Xamarin.AndroidX.Annotation": "1.11.0",
+          "Xamarin.Build.Download": "0.11.4"
+        }
+      },
+      "Xamarin.Firebase.Encoders.JSON": {
+        "type": "Transitive",
+        "resolved": "119.0.0",
+        "contentHash": "sCpshNIOz4DOUgwXb4/7p8WdXYD+hb6n5LO5vzwaG6GY1B4BoXJh5SnVh825JLc/sNEIJwRg+3c8NIO77Og9uw==",
+        "dependencies": {
+          "Xamarin.AndroidX.Annotation": "1.11.0",
+          "Xamarin.Build.Download": "0.11.4",
+          "Xamarin.Firebase.Encoders": "118.0.0",
+          "Xamarin.Kotlin.StdLib": "2.4.21"
+        }
+      },
+      "Xamarin.Firebase.Encoders.Proto": {
+        "type": "Transitive",
+        "resolved": "117.0.0",
+        "contentHash": "Ycxyta7P/cR3EwgdS7trLEj7XRYjyJ1M0Vvlzkv2SFwTz1FuzdOcxwKKVTz8djuR9QQ6T+3Em90V6Di6PRfB7g==",
+        "dependencies": {
+          "Xamarin.AndroidX.Annotation": "1.11.0",
+          "Xamarin.Build.Download": "0.11.4",
+          "Xamarin.Firebase.Encoders": "118.0.0"
+        }
+      },
+      "Xamarin.Google.Android.DataTransport.TransportApi": {
+        "type": "Transitive",
+        "resolved": "5.0.0",
+        "contentHash": "ZAWr+aVMckDAetGRTL0t7CQBjdkA6Rfw+Dzr4SSIj75z2NUYz7LgQilZBpwJ4vXGFLxlD2HEyNPoA5U9G+6MJQ==",
+        "dependencies": {
+          "Xamarin.AndroidX.Annotation": "1.11.0"
+        }
+      },
+      "Xamarin.Google.Android.DataTransport.TransportBackendCct": {
+        "type": "Transitive",
+        "resolved": "5.0.0",
+        "contentHash": "HzZVxeKd75fHqQOjW7Y1oZkTzj2n1PY87BGFCU97Hi8WiuRNYwDldTV36PT5w0RA7oXL7R704hXkUeUMjw/Stw==",
+        "dependencies": {
+          "Xamarin.AndroidX.Annotation": "1.11.0",
+          "Xamarin.Firebase.Encoders": "118.0.0",
+          "Xamarin.Firebase.Encoders.JSON": "119.0.0",
+          "Xamarin.Google.Android.DataTransport.TransportApi": "5.0.0",
+          "Xamarin.Google.Android.DataTransport.TransportRuntime": "5.0.0"
+        }
+      },
+      "Xamarin.Google.Android.DataTransport.TransportRuntime": {
+        "type": "Transitive",
+        "resolved": "5.0.0",
+        "contentHash": "hb8mnKQh6WOsXg1klYbdjnzfc87Oy1wA0U5HwmW52URcCZMI1nPHJnmdPd0NvO+gaOlMGdosNMwyWh/PSp6ScQ==",
+        "dependencies": {
+          "Xamarin.AndroidX.Annotation": "1.11.0",
+          "Xamarin.Firebase.Encoders": "118.0.0",
+          "Xamarin.Firebase.Encoders.Proto": "117.0.0",
+          "Xamarin.Google.Android.DataTransport.TransportApi": "5.0.0",
+          "Xamarin.JavaX.Inject": "1.0.0.24",
+          "Xamarin.Kotlin.StdLib": "2.4.21"
+        }
+      },
       "Xamarin.Google.Android.Material": {
         "type": "Transitive",
         "resolved": "1.12.0.5",
@@ -1297,6 +1460,14 @@
           "Xamarin.AndroidX.VectorDrawable": "1.2.0.8",
           "Xamarin.AndroidX.ViewPager2": "1.1.0.8",
           "Xamarin.Google.ErrorProne.Annotations": "2.41.0.1"
+        }
+      },
+      "Xamarin.Google.Android.ODML.Image": {
+        "type": "Transitive",
+        "resolved": "1.0.0.21-beta1",
+        "contentHash": "wz+IEKQu6EW3hV26gSZxBRDcMvcpctTcia+aOdTLVvjNLCYPpFU+qgNR6wS+jmOEFnG9TJXtcm/4xhgE0pqXlQ==",
+        "dependencies": {
+          "Xamarin.Build.Download": "0.11.4"
         }
       },
       "Xamarin.Google.Code.FindBugs.JSR305": {
@@ -1347,6 +1518,93 @@
         "resolved": "3.1.0.3",
         "contentHash": "ZAtSx4HAb1t3L4fBmqnyDxgIeRHuaJerR/wI/XPAuF6clQLbUxox9dIhc0BQ134XBoF70C0hE2LJlPtrMvfyig=="
       },
+      "Xamarin.Google.MLKit.BarcodeScanning.Common": {
+        "type": "Transitive",
+        "resolved": "117.0.0.23",
+        "contentHash": "9OoxQNVbAOHfbL7kkINGmJjdzY5/yKtAdJeyJeugKqD4O2k6uoA4buA7vEk8YyU18LWK3t2vbZ6Dbzo7nX/KPw==",
+        "dependencies": {
+          "Xamarin.Build.Download": "0.11.4",
+          "Xamarin.Google.MLKit.Vision.Common": "117.3.0.21",
+          "Xamarin.GooglePlayServices.Basement": "118.12.1"
+        }
+      },
+      "Xamarin.Google.MLKit.Common": {
+        "type": "Transitive",
+        "resolved": "118.11.0.10",
+        "contentHash": "Ecv7WkmxnQ3c3XCL9QCJxcOmLO16PUuwwFX181TUxg4GNUaHLvWkJ4KhF516lPSeld//Gs3M0BbZU3Rsqtmkbw==",
+        "dependencies": {
+          "Xamarin.AndroidX.AppCompat": "1.8.0",
+          "Xamarin.AndroidX.Core": "1.19.1",
+          "Xamarin.Build.Download": "0.11.4",
+          "Xamarin.Firebase.Components": "120.0.0",
+          "Xamarin.Firebase.Encoders": "118.0.0",
+          "Xamarin.Firebase.Encoders.JSON": "119.0.0",
+          "Xamarin.Google.Android.DataTransport.TransportApi": "5.0.0",
+          "Xamarin.Google.Android.DataTransport.TransportBackendCct": "5.0.0",
+          "Xamarin.Google.Android.DataTransport.TransportRuntime": "5.0.0",
+          "Xamarin.GooglePlayServices.Base": "118.11.1.1",
+          "Xamarin.GooglePlayServices.Basement": "118.12.1",
+          "Xamarin.GooglePlayServices.Tasks": "118.4.1.4"
+        }
+      },
+      "Xamarin.Google.MLKit.Vision.Common": {
+        "type": "Transitive",
+        "resolved": "117.3.0.21",
+        "contentHash": "3Vhw1Ky4jkQuYZv2/xGhlu809PTgltzX9F+IqqGCwxMcUfmD4Bg6bFEuHapk3pgpSde8QI0w+mxEiWMMTmzpSA==",
+        "dependencies": {
+          "Xamarin.AndroidX.ExifInterface": "1.4.2.3",
+          "Xamarin.Build.Download": "0.11.4",
+          "Xamarin.Firebase.Components": "120.0.0",
+          "Xamarin.Firebase.Encoders": "118.0.0",
+          "Xamarin.Firebase.Encoders.JSON": "119.0.0",
+          "Xamarin.Google.Android.DataTransport.TransportApi": "5.0.0",
+          "Xamarin.Google.Android.DataTransport.TransportBackendCct": "5.0.0",
+          "Xamarin.Google.Android.DataTransport.TransportRuntime": "5.0.0",
+          "Xamarin.Google.Android.ODML.Image": "1.0.0.21-beta1",
+          "Xamarin.Google.MLKit.Common": "118.11.0.10",
+          "Xamarin.GooglePlayServices.Base": "118.11.1.1",
+          "Xamarin.GooglePlayServices.Basement": "118.12.1",
+          "Xamarin.GooglePlayServices.Tasks": "118.4.1.4"
+        }
+      },
+      "Xamarin.GooglePlayServices.Base": {
+        "type": "Transitive",
+        "resolved": "118.11.1.1",
+        "contentHash": "N7dQ+ECwklVYgmpNkAtxwsYFjn4jeRp/f0+V/1uKoaKzNnnoqIZn4TtBWTV5EySp3yDO1w/qu6GHT2mTbj6oBA==",
+        "dependencies": {
+          "Xamarin.AndroidX.Collection": "1.7.0",
+          "Xamarin.AndroidX.Core": "1.19.1",
+          "Xamarin.AndroidX.Fragment": "1.9.1",
+          "Xamarin.Build.Download": "0.11.4",
+          "Xamarin.GooglePlayServices.Basement": "118.12.1",
+          "Xamarin.GooglePlayServices.Tasks": "118.4.1.4"
+        }
+      },
+      "Xamarin.GooglePlayServices.Basement": {
+        "type": "Transitive",
+        "resolved": "118.12.1",
+        "contentHash": "4qd4as+9w3WHHAVJqAVHt5PJJOo0dhNSXvGvuAQoU+8mmOWkAjjSqTmE5pJvfHqYUngd6HSskIGeXP0b76nkzQ==",
+        "dependencies": {
+          "Xamarin.AndroidX.Collection": "1.7.0",
+          "Xamarin.AndroidX.Core": "1.19.1",
+          "Xamarin.AndroidX.Fragment": "1.9.1",
+          "Xamarin.Build.Download": "0.11.4"
+        }
+      },
+      "Xamarin.GooglePlayServices.Tasks": {
+        "type": "Transitive",
+        "resolved": "118.4.1.4",
+        "contentHash": "8aczNDATiIHy+nxlNgxAb1Ug0F8yb6HULYiWm3goXN5Xo5oc7F7d8YXsMXRPOKrNbP3n6NR0ySBnuwoZNNYt/A==",
+        "dependencies": {
+          "Xamarin.Build.Download": "0.11.4",
+          "Xamarin.GooglePlayServices.Basement": "118.12.1"
+        }
+      },
+      "Xamarin.JavaX.Inject": {
+        "type": "Transitive",
+        "resolved": "1.0.0.24",
+        "contentHash": "3zYLFaF3dKqgfsRw2GMm8max7ZJzIGVmHeXVCTG59TlcHqOtQPJ+n4GqJ5bNeshM0VAKwFacsxOU6BejSzKIUw=="
+      },
       "Xamarin.Jetbrains.Annotations": {
         "type": "Transitive",
         "resolved": "26.1.0.2",
@@ -1359,10 +1617,26 @@
       },
       "Xamarin.Kotlin.StdLib": {
         "type": "Transitive",
-        "resolved": "2.4.0.1",
-        "contentHash": "ZGskPNF6lIQWzkwfhoRLuf9isUSOmjfTZVOVXXfDP/vL/xLNC4H4h/NC63AcNoscOAReRic0po3VZsqfvLsgZQ==",
+        "resolved": "2.4.21",
+        "contentHash": "+EvM+V7M0N3aT4X+tkOkNOaRm/N9Ft2oVdjETzxfNUpBa+SRvT+PcjKsjXq2VWhuO6uZZtLRzofBeassRMSILA==",
         "dependencies": {
           "Xamarin.Jetbrains.Annotations": "26.1.0.2"
+        }
+      },
+      "Xamarin.KotlinX.AtomicFU": {
+        "type": "Transitive",
+        "resolved": "0.33.0.1",
+        "contentHash": "9khTuFz9CvgZJc6pzKXNlmtTZF9zun1TCRHIlWpHddqmLoFjiN2Xy/Qfwj8+KK8EJZEBLPETOu0XsagKlm//SQ==",
+        "dependencies": {
+          "Xamarin.KotlinX.AtomicFU.Jvm": "0.33.0.1"
+        }
+      },
+      "Xamarin.KotlinX.AtomicFU.Jvm": {
+        "type": "Transitive",
+        "resolved": "0.33.0.1",
+        "contentHash": "4HAO14g7RTJm+WsahmXwzZBhBAEixKZuyiE+oxdQKAHCOfZzbh5uQphkcbp6YPpV3YVw/oOxE+vgL3Hn4ZPNUA==",
+        "dependencies": {
+          "Xamarin.Kotlin.StdLib": "2.4.0.1"
         }
       },
       "Xamarin.KotlinX.Coroutines.Android": {
@@ -1393,18 +1667,18 @@
       },
       "Xamarin.KotlinX.Serialization.Core": {
         "type": "Transitive",
-        "resolved": "1.9.0.1",
-        "contentHash": "CUUY2+3xeWkbeMK8vBV62eqbJxKBxzqezxoBpN+D54kz7QrONS+a+shldNpKq8pwvfplqRb5wNDICHuIGPTlkA==",
+        "resolved": "1.11.0.1",
+        "contentHash": "Isdm4DA4BNRzQr+bX9p31taWWrf0pG0icOpq7kIeXb6qOR96kI6wi1nOlYt46mFtTpbJ2UyY5hkhJC+C+NknwA==",
         "dependencies": {
-          "Xamarin.KotlinX.Serialization.Core.Jvm": "1.9.0.1"
+          "Xamarin.KotlinX.Serialization.Core.Jvm": "1.11.0.1"
         }
       },
       "Xamarin.KotlinX.Serialization.Core.Jvm": {
         "type": "Transitive",
-        "resolved": "1.9.0.1",
-        "contentHash": "wxycnKINoRwSmVNV80NcZf7OUwPDVzgPwL3uz6W/hDQ1eJ/IxhzaSoElSKwICEsRwSFSpTQMjE6b6nRyAiUByA==",
+        "resolved": "1.11.0.1",
+        "contentHash": "UKb1C/+LxDhbLU2uQlR/4hEnbMbVir02j6jZE78H2TfP24E7NzXhIlCniFw6qp1nrSRCI4ZSs0dpxHvTANNoZQ==",
         "dependencies": {
-          "Xamarin.Kotlin.StdLib": "2.2.0.1"
+          "Xamarin.Kotlin.StdLib": "2.4.0.1"
         }
       }
     },

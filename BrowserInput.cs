@@ -75,10 +75,10 @@ public static class QuickAccess
 
     static readonly (string Title, string Url)[] Defaults =
     {
-        ("Google", "https://www.google.com"),
-        ("Wikipedia", "https://www.wikipedia.org"),
-        ("Prothom Alo", "https://www.prothomalo.com"),
-        ("The Daily Star", "https://www.thedailystar.net")
+        ("YouTube", "https://m.youtube.com"),
+        ("Facebook", "https://m.facebook.com"),
+        ("Instagram", "https://www.instagram.com"),
+        ("TikTok", "https://www.tiktok.com")
     };
 
     public static List<FeedItem> Load()
@@ -87,6 +87,8 @@ public static class QuickAccess
         {
             Store.Save(Name, Defaults.Select(d => new FeedItem(d.Url, d.Title, "", "", default)).ToList());
             Preferences.Set(SeededKey, true);
+            // A fresh install gets exactly the four defaults.
+            Preferences.Set(MediaHubMigratedKey, true);
         }
 
         var items = Store.Load(Name);

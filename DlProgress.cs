@@ -30,14 +30,13 @@ sealed class DlProgress
 
     public void Report(long done, long total, double? fraction = null)
     {
-        _job.BytesDone = done;
-        if (total > 0) _job.BytesTotal = total;
-
-        var now = Stopwatch.GetTimestamp();
-        if ((now - Interlocked.Read(ref _lastTs)) / (double)Stopwatch.Frequency < MinIntervalSeconds) return;
-        if (!Monitor.TryEnter(_gate)) return;
-        try
+        var save = false;
+        lock (_gate)
         {
+            _job.BytesDone = done;
+            if (total > 0) _job.BytesTotal = total;
+
+            var now = Stopwatch.GetTimestamp();
             var dt = (now - _lastTs) / (double)Stopwatch.Frequency;
             if (dt < MinIntervalSeconds) return;
 
@@ -60,17 +59,18 @@ sealed class DlProgress
             else _job.EtaSeconds = -1;
 
             _lastBytes = done;
-            Interlocked.Exchange(ref _lastTs, now);
+            _lastTs = now;
             _job.UpdatedAt = DateTimeOffset.UtcNow;
 
             var tick = Environment.TickCount64;
             if (tick - _lastSaveTick >= SaveIntervalMs)
             {
                 _lastSaveTick = tick;
-                DownloadRepository.Save();
+                save = true;
             }
         }
-        finally { Monitor.Exit(_gate); }
+
+        if (save) DownloadRepository.Save();
         DownloadRepository.NotifyChanged();
         _publish();
     }

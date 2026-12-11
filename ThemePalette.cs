@@ -1,5 +1,3 @@
-using Bitmap = Android.Graphics.Bitmap;
-using BitmapFactory = Android.Graphics.BitmapFactory;
 
 namespace SurfPlay;
 
@@ -67,10 +65,16 @@ public static class ThemePalette
         };
     }
 
+    static int _applyPending;
+
+    // Calls made before the queued apply runs are coalesced into one pass. The pass reads the
+    // saved theme/accent when it executes, so it always sees the latest state.
     public static void Apply()
     {
+        if (Interlocked.Exchange(ref _applyPending, 1) == 1) return;
         MainThread.BeginInvokeOnMainThread(() =>
         {
+            Interlocked.Exchange(ref _applyPending, 0);
             try
             {
                 if (Application.Current is { } app)
@@ -102,62 +106,6 @@ public static class ThemePalette
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Theme apply: " + ex); }
         });
-    }
-
-    public static void SetFromImageFile(string path)
-    {
-        try { var bytes = File.ReadAllBytes(path); Accent = ExtractDominant(bytes); Preferences.Set(SourceKey, "picture"); }
-        catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Theme image palette: " + ex); }
-    }
-
-    public static async Task<bool> ChoosePictureAsync(Page host)
-    {
-        try
-        {
-            var photo = await MediaPicker.Default.PickPhotoAsync(new MediaPickerOptions { Title = "Choose a theme picture" });
-            if (photo == null) return false;
-            await using var stream = await photo.OpenReadAsync();
-            using var ms = new MemoryStream(); await stream.CopyToAsync(ms);
-            var bytes = ms.ToArray();
-            var color = await Task.Run(() => ExtractDominant(bytes));
-            Accent = color;
-            Preferences.Set(SourceKey, "picture");
-            AppToast.Show("Theme colors created from your picture.", ToastKind.Success);
-            return true;
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine("Theme image palette: " + ex);
-            AppToast.Show("Could not create a theme from that picture.", ToastKind.Error);
-            return false;
-        }
-    }
-
-    static Color ExtractDominant(byte[] bytes)
-    {
-        using var bmp = BitmapFactory.DecodeByteArray(bytes, 0, bytes.Length) ?? throw new InvalidDataException("Image could not be decoded");
-        using var scaled = Bitmap.CreateScaledBitmap(bmp, Math.Min(48, bmp.Width), Math.Min(48, bmp.Height), true);
-        double r = 0, g = 0, b = 0, weight = 0;
-        for (var y = 0; y < scaled.Height; y += 2)
-            for (var x = 0; x < scaled.Width; x += 2)
-            {
-                var p = scaled.GetPixel(x, y);
-                var rr = Android.Graphics.Color.GetRedComponent(p) / 255d;
-                var gg = Android.Graphics.Color.GetGreenComponent(p) / 255d;
-                var bb = Android.Graphics.Color.GetBlueComponent(p) / 255d;
-                var max = Math.Max(rr, Math.Max(gg, bb)); var min = Math.Min(rr, Math.Min(gg, bb));
-                var sat = max <= 0 ? 0 : (max - min) / max;
-                var lum = .2126 * rr + .7152 * gg + .0722 * bb;
-                var w = .25 + sat * 1.4 + (lum > .12 && lum < .88 ? .35 : 0);
-                r += rr * w; g += gg * w; b += bb * w; weight += w;
-            }
-        if (weight == 0) return Color.FromArgb("#087FEA");
-        var c = Color.FromRgb((float)(r / weight), (float)(g / weight), (float)(b / weight));
-
-        var lum2 = BrowserBackground.RelativeLuminance(c);
-        if (lum2 > .62) c = Mix(c, Color.FromArgb("#26304D"), .34f);
-        if (lum2 < .055) c = Mix(c, Color.FromArgb("#8EA9FF"), .42f);
-        return c;
     }
 
     static Color Mix(Color a, Color b, float amount) => Color.FromRgb(

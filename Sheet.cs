@@ -74,8 +74,10 @@ public static class Sheet
             {
                 StrokeShape = new RoundRectangle { CornerRadius = new CornerRadius(24, 24, 24, 24) },
                 StrokeThickness = 1,
-                Margin = new Thickness(10, 16, 10, 24),
+                Margin = new Thickness(18, 16, 18, 24),
                 Padding = new Thickness(8, 12, 8, 12),
+                MaximumWidthRequest = 380,
+                HorizontalOptions = LayoutOptions.Center,
                 VerticalOptions = LayoutOptions.End,
                 Content = new VerticalStackLayout { Spacing = 4, Children = { handle, header, _scroll } }
             };

@@ -12,7 +12,12 @@ public static class IncomingLinks
     public static event Action? Received;
     public static bool HasPending => !Queue.IsEmpty;
 
-    public static void Push(string url)
+    // URLs that arrived through Android Share (ACTION_SEND / SEND_MULTIPLE). These get the
+    // compact download flow; plain VIEW intents keep opening in the browser.
+    static readonly ConcurrentDictionary<string, byte> Shared = new();
+    public static bool TakeShared(string url) => Shared.TryRemove(url, out _);
+
+    public static void Push(string url, bool fromShare = false)
     {
         if (string.IsNullOrWhiteSpace(url)) return;
         lock (Gate)
@@ -22,6 +27,7 @@ public static class IncomingLinks
             _lastUrl = url;
             _lastTick = now;
         }
+        if (fromShare) Shared[url] = 0;
         Queue.Enqueue(url);
         Received?.Invoke();
     }

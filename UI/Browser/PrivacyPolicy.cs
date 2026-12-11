@@ -10,7 +10,18 @@ public static class PrivacyPolicy
 
     public static bool BlockWebRtc => Preferences.Get(WebRtcKey, true);
     public const string WebRtcJs = """
-    (function(){['RTCPeerConnection','webkitRTCPeerConnection','RTCDataChannel','RTCSessionDescription','RTCIceCandidate'].forEach(function(k){try{Object.defineProperty(window,k,{value:undefined,configurable:false,writable:false})}catch(e){}});})();
+    (function(){
+      if(window.__spRtcBlocked)return;window.__spRtcBlocked=true;
+      var blocked=['RTCPeerConnection','webkitRTCPeerConnection','mozRTCPeerConnection','RTCDataChannel','RTCIceCandidate','RTCSessionDescription','RTCRtpSender','RTCRtpReceiver','RTCSctpTransport','RTCDtlsTransport','RTCIceTransport'];
+      blocked.forEach(function(k){try{Object.defineProperty(window,k,{value:undefined,configurable:false,writable:false})}catch(e){try{window[k]=undefined}catch(x){}}});
+      function denied(){var e=new Error('WebRTC is disabled by SurfPlay privacy settings');e.name='NotAllowedError';return Promise.reject(e)}
+      try{
+        var md=navigator.mediaDevices;
+        if(md){['getUserMedia','getDisplayMedia'].forEach(function(k){try{Object.defineProperty(md,k,{value:denied,configurable:false,writable:false})}catch(e){try{md[k]=denied}catch(x){}}});
+          try{Object.defineProperty(md,'enumerateDevices',{value:function(){return Promise.resolve([])},configurable:false,writable:false})}catch(e){}}
+      }catch(e){}
+      ['getUserMedia','webkitGetUserMedia','mozGetUserMedia'].forEach(function(k){try{Object.defineProperty(navigator,k,{value:function(a,b){if(typeof b==='function')b({name:'NotAllowedError',message:'Blocked by SurfPlay'});else if(typeof a==='function')a({name:'NotAllowedError',message:'Blocked by SurfPlay'})},configurable:false,writable:false})}catch(e){}});
+    })();
     """;
 
     public static bool HttpsOnly => Preferences.Get(HttpsOnlyKey, true);

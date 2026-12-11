@@ -30,6 +30,8 @@ public class DownloadTab : ContentPage
     };
     readonly ObservableCollection<Hit> _hits = new();
     readonly CollectionView _list = new() { IsVisible = false, SelectionMode = SelectionMode.None };
+    readonly Border _playlistHeader = new() { IsVisible = false, Padding = new Thickness(12, 9), Margin = new Thickness(4, 6, 4, 10), StrokeThickness = 1 };
+    readonly Button _playlistDownloadAll = new() { Text = "Download all", FontSize = 12, FontAttributes = FontAttributes.Bold, CornerRadius = 14, HeightRequest = 38, Padding = new Thickness(14, 0) };
     readonly ScrollView _tiles;
     readonly ActivityIndicator _busy = new() { IsVisible = false, HeightRequest = 26 };
     readonly List<Action> _downloadOverlayRefreshers = new();
@@ -114,6 +116,29 @@ public class DownloadTab : ContentPage
         _tiles = new ScrollView { Content = homeStack };
 
         _list.ItemsSource = _hits;
+        var playlistHeaderGrid = new Grid
+        {
+            ColumnSpacing = 10,
+            ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }
+        };
+        var playlistHeaderText = new VerticalStackLayout
+        {
+            Spacing = 2,
+            VerticalOptions = LayoutOptions.Center,
+            Children =
+            {
+                new Label { Text = "PLAYLIST", FontSize = 10, CharacterSpacing = 1.1, FontAttributes = FontAttributes.Bold, TextColor = Colors.Gray },
+                new Label { Text = "Choose individual videos or add the whole playlist to the queue.", FontSize = 11, TextColor = Colors.Gray, MaxLines = 2 }
+            }
+        };
+        _playlistDownloadAll.BackgroundColor = Tokens.Get("Accent");
+        _playlistDownloadAll.TextColor = Tokens.On(Tokens.Get("Accent"));
+        _playlistDownloadAll.Clicked += async (_, _) => await DownloadPlaylistAsync();
+        playlistHeaderGrid.Add(playlistHeaderText, 0, 0);
+        playlistHeaderGrid.Add(_playlistDownloadAll, 1, 0);
+        _playlistHeader.Content = playlistHeaderGrid;
+        SurfPlayDesign.ApplyCard(_playlistHeader, 18, false);
+        _list.Header = _playlistHeader;
         _list.ItemTemplate = new DataTemplate(() =>
         {
             var img = new Image { Aspect = Aspect.AspectFill, WidthRequest = 130, HeightRequest = 74, BackgroundColor = Color.FromArgb("#22808080") };
@@ -150,7 +175,7 @@ public class DownloadTab : ContentPage
                     processing.IsVisible = true;
                     processingSpinner.IsRunning = true;
                     processingText.Text = "Preparing…";
-                    await DownloadSheet.Show(h.Id, h.Title);
+                    await DownloadSheet.Show(h.Id, h.Title, null, App.BrowserPage?.IsCurrentTabIncognito == true);
                 }
                 finally
                 {
@@ -254,39 +279,18 @@ public class DownloadTab : ContentPage
     public void ApplyBackground(bool force = false)
     {
         if (!MainThread.IsMainThread) { MainThread.BeginInvokeOnMainThread(() => ApplyBackground(force)); return; }
-        var mode = Preferences.Get(BrowserBackground.ModeKey, 0);
-        var path = BrowserBackground.ImagePath;
-        var picture = mode == 2 && File.Exists(path);
-        var stamp = picture ? new FileInfo(path).LastWriteTimeUtc.Ticks : 0;
-        var colorText = Preferences.Get(BrowserBackground.ColorKey, "");
         var dark = ThemePalette.IsDark;
-        var sig = $"{mode}|{colorText}|{path}|{stamp}|{dark}";
+        var sig = dark.ToString();
         if (!force && sig == _bgSig) return;
         _bgSig = sig;
-
-        Color? solid = mode == 1 && Color.TryParse(colorText, out var c) ? c : null;
-        var wall = !picture && solid == null;
-        _bgImage.IsVisible = picture || wall;
-        _bgScrim.IsVisible = picture;
-        if (picture)
-        {
-            _bgImage.Source = ImageSource.FromStream(() => File.OpenRead(path));
-            _bgScrim.Color = Color.FromArgb("#22000000");
-        }
-        else if (wall) _bgImage.Source = dark ? "start_wallpaper_dark" : "start_wallpaper_light";
-        else _bgImage.Source = null;
-
-        if (solid != null) BackgroundColor = solid;
-        else if (picture) BackgroundColor = Colors.Black;
-        else this.ClearValue(BackgroundColorProperty);
-
-        Color? text = null;
-        if (picture) text = BrowserBackground.PictureLuminance(path) < 0.20 ? Colors.White : Color.FromArgb("#1B1C28");
-        else if (solid != null) text = BrowserBackground.RelativeLuminance(solid) < 0.205 ? Colors.White : Color.FromArgb("#1B1C28");
+        // One solid background per theme; no pictures.
+        _bgImage.IsVisible = false;
+        _bgImage.Source = null;
+        _bgScrim.IsVisible = false;
+        this.ClearValue(BackgroundColorProperty);
         for (var i = 0; i < _headLabels.Count; i++)
         {
-            if (text != null) _headLabels[i].TextColor = text;
-            else if (i == 0) Tokens.Themed(_headLabels[i], Label.TextColorProperty, "Accent", "Accent");
+            if (i == 0) Tokens.Themed(_headLabels[i], Label.TextColorProperty, "Accent", "Accent");
             else _headLabels[i].TextColor = Colors.Gray;
         }
     }
@@ -336,6 +340,7 @@ public class DownloadTab : ContentPage
         _ver++;
         _downloadOverlayRefreshers.Clear();
         _hits.Clear();
+        _playlistHeader.IsVisible = false;
         _list.IsVisible = false;
         _tiles.IsVisible = true;
         _busy.IsVisible = _busy.IsRunning = false;
@@ -346,6 +351,7 @@ public class DownloadTab : ContentPage
         var t = (_q.Text ?? "").Trim();
         _q.Unfocus();
         if (t.Length == 0) return;
+        if (PlaylistId.TryParse(t) != null) { await ShowPlaylist(t); return; }
         if (Regex.IsMatch(t, @"^https?://\S+$") || t.StartsWith("www.")) { await App.HandleLink(t.StartsWith("www.") ? "https://" + t : t); return; }
         await Search(t);
     }
@@ -355,7 +361,7 @@ public class DownloadTab : ContentPage
     async Task Search(string q)
     {
         var my = ++_ver;
-        _tiles.IsVisible = false; _list.IsVisible = true; _downloadOverlayRefreshers.Clear(); _hits.Clear();
+        _tiles.IsVisible = false; _list.IsVisible = true; _playlistHeader.IsVisible = false; _downloadOverlayRefreshers.Clear(); _hits.Clear();
         _busy.IsVisible = _busy.IsRunning = true;
         try
         {
@@ -376,12 +382,62 @@ public class DownloadTab : ContentPage
         finally { if (my == _ver) _busy.IsVisible = _busy.IsRunning = false; }
     }
 
+    async Task DownloadPlaylistAsync()
+    {
+        var items = _hits.ToList();
+        if (items.Count == 0) return;
+        var privateContext = App.BrowserPage?.IsCurrentTabIncognito == true;
+        var privateNotice = privateContext
+            ? "\n\nPrivate session: downloaded files remain on this device; browser download history is cleared when you close private tabs."
+            : "";
+        var confirmed = await PremiumDialog.ConfirmAsync(
+            this,
+            "Download playlist",
+            $"Add all {items.Count} videos to the download queue? SurfPlay will select the highest compatible available format for each video. Downloads will run two at a time.{privateNotice}",
+            "Add to queue",
+            "Cancel",
+            true);
+        if (!confirmed) return;
+        if (!await SurfPlayStorage.EnsureAccessAsync()) return;
+
+        var added = 0;
+        var wifiOnly = Preferences.Get("wifi", false);
+        _playlistDownloadAll.IsEnabled = false;
+        try
+        {
+            foreach (var item in items)
+            {
+                var intent = new Android.Content.Intent(Platform.AppContext, typeof(DownloadService));
+                intent.PutExtra("id", item.Id);
+                intent.PutExtra("h", 4320);
+                intent.PutExtra("ab", 0L);
+                intent.PutExtra("t", item.Title);
+                intent.PutExtra("wifi", wifiOnly);
+                intent.PutExtra("incognito", privateContext);
+                intent.PutExtra("private_session_id", privateContext ? IncognitoProfile.CurrentSessionId : "");
+                if (!await DownloadService.LaunchAsync(intent)) break;
+                added++;
+                await Task.Delay(120);
+            }
+        }
+        finally
+        {
+            _playlistDownloadAll.IsEnabled = true;
+        }
+
+        AppToast.Show(added == items.Count
+            ? $"{added} videos added to the download queue."
+            : $"{added} of {items.Count} videos added. Check storage permission and try again.",
+            added == items.Count ? ToastKind.Success : ToastKind.Warning);
+        if (added > 0) await NavigationService.OpenDownloads();
+    }
+
     public async Task ShowPlaylist(string url)
     {
         var pid = PlaylistId.TryParse(url);
         if (pid == null) return;
         var my = ++_ver;
-        _tiles.IsVisible = false; _list.IsVisible = true; _downloadOverlayRefreshers.Clear(); _hits.Clear();
+        _tiles.IsVisible = false; _list.IsVisible = true; _playlistHeader.IsVisible = false; _downloadOverlayRefreshers.Clear(); _hits.Clear();
         _busy.IsVisible = _busy.IsRunning = true;
         try
         {
@@ -395,7 +451,12 @@ public class DownloadTab : ContentPage
                 }
                 return l;
             });
-            if (my == _ver) foreach (var h in items) _hits.Add(h);
+            if (my == _ver)
+            {
+                foreach (var h in items) _hits.Add(h);
+                _playlistDownloadAll.Text = $"Download all ({_hits.Count})";
+                _playlistHeader.IsVisible = _hits.Count > 0;
+            }
         }
         catch (Exception ex) { await PremiumDialog.InfoAsync(this, "Playlist failed", ex.Message); }
         finally { if (my == _ver) _busy.IsVisible = _busy.IsRunning = false; }

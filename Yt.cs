@@ -41,6 +41,20 @@ public static class Yt
         }
     }
 
+    public static async Task<StreamManifest> RefreshMan(string id)
+    {
+        var task = C.Videos.Streams.GetManifestAsync(id).AsTask();
+        lock (Cache) Cache[id] = (DateTime.UtcNow, task);
+        try { return await task; }
+        catch
+        {
+            lock (Cache)
+                if (Cache.TryGetValue(id, out var current) && ReferenceEquals(current.m, task))
+                    Cache.Remove(id);
+            throw;
+        }
+    }
+
     public static void Prefetch(string id)
     {
         if (string.IsNullOrWhiteSpace(id)) return;
@@ -75,22 +89,13 @@ public static class Yt
         });
     }
 
-    static int _fg;
     static volatile bool _need;
 
     public static bool PlaybackNeeds { get => _need; set => _need = value; }
 
-    public static IDisposable Foreground() { Interlocked.Increment(ref _fg); return new FgToken(); }
-
-    sealed class FgToken : IDisposable
-    {
-        int _d;
-        public void Dispose() { if (Interlocked.Exchange(ref _d, 1) == 0) Interlocked.Decrement(ref _fg); }
-    }
-
     public static async Task WaitBackground()
     {
-        for (int i = 0; i < 200 && (Volatile.Read(ref _fg) > 0 || _need); i++) await Task.Delay(300);
+        for (int i = 0; i < 200 && _need; i++) await Task.Delay(300);
     }
 
     static readonly HttpClient WarmHttp = new();

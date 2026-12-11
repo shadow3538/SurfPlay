@@ -71,13 +71,7 @@ public static class AdBlock
     public static int HostRuleCount => _hosts.Count + FilterRuleEngine.NetworkRuleCount;
     public static int CosmeticRuleCount => FilterRuleEngine.CosmeticRuleCount;
     public static int UnsupportedRuleCount => FilterRuleEngine.UnsupportedRuleCount;
-    static string _cosmetic = "";
-    public static string CosmeticJs => _cosmetic;
     public static string CosmeticJsFor(string pageHost) => FilterRuleEngine.CosmeticJsFor(pageHost);
-
-    static readonly string[] DownloadSel = { "download", "dl-", "-dl", "_dl", "dlbtn", "btn-dl", "getfile", "get-file", "get_file", "direct-link", "mirror" };
-
-    static readonly string[] BadSel = { ":has", ":-abp", ":xpath", ":matches", ":style", ":remove", ":contains", ":not(:", "{", "}", ";", "\\", "</style" };
 
     internal static void LoadFilterData(string hostsText, string easyListText, string easyPrivacyText)
     {
@@ -96,7 +90,6 @@ public static class AdBlock
         FilterRuleEngine.Load(easyListText ?? "", easyPrivacyText ?? "");
         _hosts = set;
         Version++;
-        _cosmetic = "";
     }
 
     public static bool IsBlockedFor(string pageHost, string requestHost) =>

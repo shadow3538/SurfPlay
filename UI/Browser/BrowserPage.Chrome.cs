@@ -6,16 +6,14 @@ public partial class BrowserPage
     {
         try
         {
-            Overlay(NavDownloadBtn, "download", 24, "TextLight", "TextDark");
-            Overlay(NavSearchBtn, "bookmark", 23, "TextLight", "TextDark");
-            Overlay(NavMenuBtn, "more-h", 26, "TextDark", "TextDark");
-            Overlay(NavQuickSettingsBtn, "search", 23, "TextLight", "TextDark");
+            Overlay(NavHomeBtn, "home", 23, "TextLight", "TextDark");
+            Overlay(NavBackBtn, "arrow-left", 23, "TextLight", "TextDark");
+            Overlay(NavBookmarkBtn, "bookmark", 23, "TextLight", "TextDark");
+            Overlay(NavSettingsBtn, "sliders", 23, "TextLight", "TextDark");
+            Overlay(HomeMicBtn, "mic", 20, "TextLight", "TextDark");
+            Overlay(HomeScanBtn, "scan", 20, "TextLight", "TextDark");
             Fit.Attach(SuggestScroll, AddressSuggestionRows, 340);
             Fit.Attach(MenuScroll, MenuList, 470);
-            PrivacyIconHost.Content = Icons.Create("shield-check", 26, null, "Accent", "Accent");
-            BrowserChips.Add(Icons.Chip("clock", "History", () => OnOpenHistory(this, EventArgs.Empty)), 0, 0);
-            BrowserChips.Add(Icons.Chip("star", "Saved", () => OnOpenBookmarks(this, EventArgs.Empty)), 1, 0);
-            BrowserChips.Add(Icons.Chip("plus", "New tab", () => OnOpenNewTab(this, EventArgs.Empty)), 2, 0);
         }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Premium chrome: " + ex); }
     }

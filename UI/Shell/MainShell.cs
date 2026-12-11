@@ -6,14 +6,7 @@ namespace SurfPlay;
 /// </summary>
 public sealed class MainShell : NavigationPage
 {
-    DownloadTab? _homePage;
     readonly BrowserPage _browserPage;
-
-    public DownloadTab HomePage => _homePage ??= new DownloadTab
-    {
-        Title = "Media",
-        BackgroundColor = SurfPlayDesign.Page
-    };
 
     public BrowserPage BrowserPage => _browserPage;
 

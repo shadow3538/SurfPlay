@@ -32,6 +32,7 @@ public class DownloadsPage : ContentPage
     readonly SearchBar _search = new() { Placeholder = "Search downloaded files", Margin = new Thickness(12, 2, 12, 4) };
     readonly CollectionView _files = new() { SelectionMode = SelectionMode.Single };
     readonly VerticalStackLayout _jobsBox = new() { Spacing = 2, IsVisible = false, Padding = new Thickness(12, 0) };
+    readonly ScrollView _jobsScroll = new() { Orientation = ScrollOrientation.Vertical, IsVisible = false, VerticalScrollBarVisibility = ScrollBarVisibility.Always };
     readonly HorizontalStackLayout _jobFilters = new() { Spacing = 6, Padding = new Thickness(0, 2) };
     string _jobFilter = "All";
     string _fileKind = "All";
@@ -40,9 +41,8 @@ public class DownloadsPage : ContentPage
     IDispatcherTimer? _t;
     string _sig = "";
     int _doneCount = -1;
-    int _ver;
-    CancellationTokenSource? _thumbLoadCts;
-    static readonly SemaphoreSlim ThumbGate = new(2, 2);
+    int _visibleJobs = 25;
+    bool _refreshQueued;
 
     public DownloadsPage(bool hosted = false)
     {
@@ -117,10 +117,15 @@ public class DownloadsPage : ContentPage
         list.Add(_files, 0, 2);
         list.Add(_empty, 0, 2);
 
+        _jobsScroll.Content = _jobsBox;
+        var display = DeviceDisplay.MainDisplayInfo;
+        var screenHeight = display.Density > 0 ? display.Height / display.Density : 800;
+        _jobsScroll.HeightRequest = Math.Clamp(screenHeight * 0.40, 210, 390);
+
         var root = new Grid { RowSpacing = 0, RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star) } };
         root.Add(head, 0, 0);
         root.Add(_surface, 0, 1);
-        root.Add(_jobsBox, 0, 2);
+        root.Add(_jobsScroll, 0, 2);
         root.Add(list, 0, 3);
         root.Padding = new Thickness(4, 6);
         Content = root;
@@ -130,14 +135,17 @@ public class DownloadsPage : ContentPage
     {
         base.OnAppearing();
         _sig = ""; _doneCount = -1;
+        _privateContext = App.BrowserPage?.IsCurrentTabIncognito == true;
+        _privateSessionId = _privateContext ? IncognitoProfile.CurrentSessionId : "";
+        DownloadRepository.Changed += OnDownloadChanged;
         Refresh();
         _t?.Stop();
         _t = Dispatcher.CreateTimer();
-        _t.Interval = TimeSpan.FromSeconds(2);
+        _t.Interval = TimeSpan.FromSeconds(1);
         _t.Tick += (_, _) =>
         {
             bool active;
-            lock (DlJob.All) active = DlJob.All.Any(j => j.IsActive || j.State == DlState.Paused);
+            lock (DlJob.All) active = DlJob.All.Any(j => (_privateContext ? j.IsPrivate && j.PrivateSessionId == _privateSessionId : !j.IsPrivate) && (j.IsActive || j.State == DlState.Paused));
             if (active) Refresh();
             else _t?.Stop();
         };
@@ -148,14 +156,31 @@ public class DownloadsPage : ContentPage
     {
         base.OnDisappearing();
         _t?.Stop();
-        _thumbLoadCts?.Cancel();
-        Interlocked.Increment(ref _ver);
+        DownloadRepository.Changed -= OnDownloadChanged;
+    }
+
+    void OnDownloadChanged()
+    {
+        if (_refreshQueued) return;
+        _refreshQueued = true;
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            _refreshQueued = false;
+            if (IsVisible)
+            {
+                Refresh();
+                bool active;
+                lock (DlJob.All) active = DlJob.All.Any(j => (_privateContext ? j.IsPrivate && j.PrivateSessionId == _privateSessionId : !j.IsPrivate) && (j.IsActive || j.State == DlState.Paused));
+                if (active) _t?.Start();
+            }
+        });
     }
 
     void OnClosed(object? s, ModalPoppedEventArgs e)
     {
         if (e.Modal != this) return;
         Application.Current!.ModalPopped -= OnClosed;
+        DownloadRepository.Changed -= OnDownloadChanged;
         _t?.Stop();
         if (!_surface.IsVisible) return;
         var p = PlaybackService.Player;
@@ -173,11 +198,13 @@ public class DownloadsPage : ContentPage
     }
 
     readonly Dictionary<string, CardRefs> _cards = new();
+    bool _privateContext;
+    string _privateSessionId = "";
 
     void BuildJobFilters()
     {
         _jobFilters.Clear();
-        foreach (var filter in new[] { "All", "Active", "Completed", "Failed" })
+        foreach (var filter in new[] { "All", "Active", "Queue", "Completed", "Failed" })
         {
             var button = new Button
             {
@@ -186,7 +213,7 @@ public class DownloadsPage : ContentPage
                 TextColor = _jobFilter == filter ? Tokens.On(SurfPlayDesign.Accent) : SurfPlayDesign.Text, HeightRequest = 34,
                 FontAttributes = FontAttributes.Bold
             };
-            button.Clicked += (_, _) => { _jobFilter = filter; _sig = ""; Refresh(); };
+            button.Clicked += (_, _) => { _jobFilter = filter; _visibleJobs = 25; _sig = ""; Refresh(); };
             _jobFilters.Add(button);
         }
     }
@@ -196,15 +223,18 @@ public class DownloadsPage : ContentPage
     void Refresh()
     {
         DownloadRepository.LoadOnce();
-        List<DlJob> all; lock (DlJob.All) all = DlJob.All.ToList();
+        List<DlJob> all; lock (DlJob.All) all = DlJob.All.Where(j => _privateContext
+            ? j.IsPrivate && j.PrivateSessionId == _privateSessionId
+            : !j.IsPrivate).ToList();
         IEnumerable<DlJob> filtered = _jobFilter switch
         {
-            "Active" => all.Where(InActiveTab),
+            "Active" => all.Where(j => InActiveTab(j) && j.State != DlState.Queued),
+            "Queue" => all.Where(j => j.State == DlState.Queued),
             "Completed" => all.Where(j => j.State == DlState.Completed),
             "Failed" => all.Where(j => j.State == DlState.Failed || j.State == DlState.Cancelled),
             _ => all
         };
-        var recent = filtered.OrderByDescending(j => j.CreatedAt).Take(12).ToList();
+        var recent = filtered.OrderByDescending(j => j.CreatedAt).ToList();
         var done = all.Count(j => j.State == DlState.Completed);
         if (done != _doneCount) { _doneCount = done; _ = LoadFiles(); }
 
@@ -230,35 +260,86 @@ public class DownloadsPage : ContentPage
         _cards.Clear();
         _jobsBox.Clear();
         _jobsBox.IsVisible = all.Count > 0;
+        _jobsScroll.IsVisible = all.Count > 0;
         if (all.Count == 0) return;
 
-        var clear = new Button { Text = "Clear finished", FontSize = 11, Padding = new Thickness(12, 0), HeightRequest = 32, CornerRadius = 15, BackgroundColor = SurfPlayDesign.Elevated, TextColor = SurfPlayDesign.Muted, HorizontalOptions = LayoutOptions.End };
-        clear.Clicked += async (_, _) => await ClearFinished();
-        var heading = new Grid { Margin = new Thickness(0, 8, 0, 2), ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) } };
-        heading.Add(new Label { Text = $"DOWNLOAD ACTIVITY  ·  {all.Count}", FontSize = 10, CharacterSpacing = 1.1, FontAttributes = FontAttributes.Bold, TextColor = SurfPlayDesign.Muted, VerticalOptions = LayoutOptions.Center }, 0, 0);
-        if (all.Any(j => DlState.IsFinished(j.State))) heading.Add(clear, 1, 0);
+        var activeCount = all.Count(j => InActiveTab(j) && j.State != DlState.Queued);
+        var queueCount = all.Count(j => j.State == DlState.Queued);
+        var doneCount = all.Count(j => j.State == DlState.Completed);
+        var failedCount = all.Count(j => j.State == DlState.Failed || j.State == DlState.Cancelled);
+
+        var heading = new Grid { Margin = new Thickness(0, 8, 0, 3), ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) } };
+        heading.Add(new Label { Text = "DOWNLOAD ACTIVITY", FontSize = 10, CharacterSpacing = 1.25, FontAttributes = FontAttributes.Bold, TextColor = SurfPlayDesign.Muted, VerticalOptions = LayoutOptions.Center }, 0, 0);
+        if (all.Any(j => DlState.IsFinished(j.State)))
+        {
+            var clear = new Button { Text = "Clear history", FontSize = 11, Padding = new Thickness(10, 0), HeightRequest = 30, CornerRadius = 14, BackgroundColor = SurfPlayDesign.Elevated, TextColor = SurfPlayDesign.Muted };
+            clear.Clicked += async (_, _) => await ClearFinished();
+            heading.Add(clear, 1, 0);
+        }
         _jobsBox.Add(heading);
+
+        var summary = new Grid { ColumnSpacing = 7, Margin = new Thickness(0, 2, 0, 8), ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star) } };
+        AddSummary(summary, 0, "Active", activeCount, Color.FromArgb("#3988E8"));
+        AddSummary(summary, 1, "Queued", queueCount, Color.FromArgb("#B58A36"));
+        AddSummary(summary, 2, "Done", doneCount, Color.FromArgb("#269B72"));
+        AddSummary(summary, 3, "Failed", failedCount, Color.FromArgb("#D65B61"));
+        _jobsBox.Add(summary);
+
         BuildJobFilters();
         _jobsBox.Add(_jobFilters);
         if (recent.Count == 0)
         {
-            _jobsBox.Add(new Label { Text = "No downloads in this category", FontSize = 12, TextColor = Colors.Gray, Margin = new Thickness(2, 6) });
+            var empty = new VerticalStackLayout { Spacing = 3, Padding = new Thickness(8, 12), HorizontalOptions = LayoutOptions.Center };
+            empty.Add(new Label { Text = _jobFilter == "Completed" ? "No completed downloads yet" : _jobFilter == "Failed" ? "No failed downloads" : _jobFilter == "Queue" ? "Your queue is empty" : "No active downloads", FontSize = 13, FontAttributes = FontAttributes.Bold, TextColor = SurfPlayDesign.Text, HorizontalTextAlignment = TextAlignment.Center });
+            empty.Add(new Label { Text = "Your download activity will appear here", FontSize = 11, TextColor = SurfPlayDesign.Muted, HorizontalTextAlignment = TextAlignment.Center });
+            _jobsBox.Add(empty);
             return;
         }
-        foreach (var j in recent) _jobsBox.Add(BuildCard(j));
+        foreach (var j in recent.Take(_visibleJobs)) _jobsBox.Add(BuildCard(j));
+        if (recent.Count > _visibleJobs)
+        {
+            var more = new Button
+            {
+                Text = $"Load older downloads · {recent.Count - _visibleJobs} remaining",
+                FontSize = 12, HeightRequest = 38, CornerRadius = 18,
+                BackgroundColor = SurfPlayDesign.Elevated, TextColor = SurfPlayDesign.Text,
+                Margin = new Thickness(0, 6, 0, 10)
+            };
+            more.Clicked += (_, _) => { _visibleJobs += 25; _sig = ""; Refresh(); };
+            _jobsBox.Add(more);
+        }
+    }
+
+    void AddSummary(Grid grid, int column, string caption, int count, Color accent)
+    {
+        var value = new Label { Text = count.ToString(), FontSize = 18, FontAttributes = FontAttributes.Bold, TextColor = accent };
+        var label = new Label { Text = caption, FontSize = 10, TextColor = SurfPlayDesign.Muted };
+        var content = new VerticalStackLayout { Spacing = 1, HorizontalOptions = LayoutOptions.Center, Children = { value, label } };
+        var card = new Border { Padding = new Thickness(5, 7), Stroke = Color.FromArgb("#247F8794"), StrokeThickness = 1, BackgroundColor = SurfPlayDesign.Elevated, StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 13 }, Content = content };
+        grid.Add(card, column, 0);
     }
 
     View BuildCard(DlJob j)
     {
-        var muted = Color.FromArgb("#7D8494");
-        var title = new Label { Text = j.Title, FontSize = 13, FontAttributes = FontAttributes.Bold, LineBreakMode = LineBreakMode.TailTruncation, MaxLines = 1 };
+        var muted = SurfPlayDesign.Muted;
+        var title = new Label { Text = j.Title, FontSize = 13, FontAttributes = FontAttributes.Bold, LineBreakMode = LineBreakMode.TailTruncation, MaxLines = 1, VerticalOptions = LayoutOptions.Center };
         var detail = new Label { Text = j.DetailLine, FontSize = 11, TextColor = muted, LineBreakMode = LineBreakMode.TailTruncation, MaxLines = 2 };
         var speed = new Label { Text = j.SpeedLine, FontSize = 11, TextColor = muted, LineBreakMode = LineBreakMode.TailTruncation, MaxLines = 1, IsVisible = j.SpeedLine.Length > 0 };
-        var bar = new ProgressBar { Progress = Math.Clamp(j.Pct / 100.0, 0, 1), HeightRequest = 5, ProgressColor = Color.FromArgb("#648BFF"), BackgroundColor = Color.FromArgb("#252D3A"), IsVisible = j.State != DlState.Completed && j.State != DlState.Failed && j.State != DlState.Cancelled };
+        var statusColor = j.State switch
+        {
+            DlState.Completed => Color.FromArgb("#269B72"),
+            DlState.Failed or DlState.Cancelled => Color.FromArgb("#D65B61"),
+            DlState.Queued => Color.FromArgb("#B58A36"),
+            DlState.Paused => Color.FromArgb("#B58A36"),
+            _ => Color.FromArgb("#3988E8")
+        };
+        var statusText = j.State == DlState.Cancelled ? "Cancelled" : j.State;
+        var status = new Label { Text = statusText, FontSize = 9, FontAttributes = FontAttributes.Bold, TextColor = statusColor, VerticalOptions = LayoutOptions.Center };
+        var badge = new Border { Padding = new Thickness(8, 3), Stroke = statusColor.WithAlpha(0.32f), StrokeThickness = 1, BackgroundColor = statusColor.WithAlpha(0.10f), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 10 }, Content = status, VerticalOptions = LayoutOptions.Center };
+        var bar = new ProgressBar { Progress = Math.Clamp(j.Pct / 100.0, 0, 1), HeightRequest = 5, ProgressColor = statusColor, BackgroundColor = Color.FromArgb("#252D3A"), IsVisible = j.State != DlState.Completed && j.State != DlState.Failed && j.State != DlState.Cancelled };
 
         var more = new IconButton("more-v", 22, 38) { VerticalOptions = LayoutOptions.Center };
         more.Clicked += async (_, _) => await JobMenu(j);
-
         var buttons = new HorizontalStackLayout { Spacing = 0, VerticalOptions = LayoutOptions.Center };
         var primary = PrimaryAction(j);
         if (primary != null)
@@ -270,23 +351,33 @@ public class DownloadsPage : ContentPage
         }
         buttons.Add(more);
 
-        var details = new VerticalStackLayout { Spacing = 3, VerticalOptions = LayoutOptions.Center, Children = { title, detail, speed, bar } };
+        var top = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, ColumnSpacing = 8 };
+        top.Add(title, 0, 0); top.Add(badge, 1, 0);
+        var details = new VerticalStackLayout { Spacing = 4, VerticalOptions = LayoutOptions.Center, Children = { top, detail, speed, bar } };
         var row = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, ColumnSpacing = 8 };
-        row.Add(details, 0, 0);
-        row.Add(buttons, 1, 0);
+        row.Add(details, 0, 0); row.Add(buttons, 1, 0);
         _cards[j.WorkId] = new CardRefs { Detail = detail, Speed = speed, Bar = bar };
         var card = new Border { Padding = new Thickness(12, 10), Margin = new Thickness(0, 4), Content = row };
         SurfPlayDesign.ApplyCard(card, 16, false);
         return card;
     }
 
-    static (string Glyph, Action Do)? PrimaryAction(DlJob j) => j.State switch
+    (string Glyph, System.Action Action)? PrimaryAction(DlJob job)
     {
-        DlState.Downloading when j.CanPause => ("⏸", () => DownloadService.RequestPause(j.WorkId)),
-        DlState.Paused => ("▶", () => DownloadService.Restart(j)),
-        DlState.Failed or DlState.Cancelled => ("↻", () => DownloadService.Restart(j)),
-        _ => null
-    };
+        if (job.State == DlState.Downloading && job.CanPause)
+            return ("pause", () => DownloadService.RequestPause(job.WorkId));
+
+        if (job.State == DlState.Paused)
+            return ("play", () => DownloadService.Restart(job));
+
+        if (job.State == DlState.Failed || job.State == DlState.Cancelled)
+            return ("refresh", () => DownloadService.Restart(job));
+
+        if (job.State == DlState.Queued)
+            return ("close", () => DownloadService.RequestCancel(job.WorkId));
+
+        return null;
+    }
 
     async Task ClearFinished()
     {
@@ -331,12 +422,7 @@ public class DownloadsPage : ContentPage
 
     async Task LoadFiles()
     {
-        _thumbLoadCts?.Cancel();
-        _thumbLoadCts?.Dispose();
-        var cts = _thumbLoadCts = new CancellationTokenSource();
-        var token = cts.Token;
-        var my = Interlocked.Increment(ref _ver);
-        var found = new List<DlFile>();
+        List<DlFile> found;
         try
         {
             found = await Task.Run(() => LibraryFiles.List().Select(f => new DlFile
@@ -344,37 +430,13 @@ public class DownloadsPage : ContentPage
                 Name = f.Name, Link = f.Uri, Path = f.Path,
                 IsAudio = f.Mime.StartsWith("audio/", StringComparison.OrdinalIgnoreCase),
                 Info = System.IO.Path.GetExtension(f.Name).TrimStart('.').ToUpperInvariant() + $" · {f.Size / 1048576.0:0.#} MB"
-            }).ToList(), token);
+            }).ToList());
         }
-        catch (OperationCanceledException) { return; }
-        catch { }
-        if (token.IsCancellationRequested || my != _ver) return;
+        catch { found = new List<DlFile>(); }
+        if (!IsVisible) return;
         _allFiles.Clear();
         _allFiles.AddRange(found);
         ApplyFileFilter();
-
-        var videos = found.Where(x => !x.IsAudio && x.Name.Length > 0 && SurfPlayStorage.IsVideoName(x.Name)).ToList();
-        var work = videos.Select(async f =>
-        {
-            try
-            {
-                await ThumbGate.WaitAsync(token).ConfigureAwait(false);
-                try
-                {
-                    var bytes = await Task.Run(() => Thumb(f, token), token).ConfigureAwait(false);
-                    if (bytes != null && !token.IsCancellationRequested && my == Volatile.Read(ref _ver))
-                        MainThread.BeginInvokeOnMainThread(() =>
-                        {
-                            if (!token.IsCancellationRequested && my == Volatile.Read(ref _ver))
-                                f.Thumb = ImageSource.FromStream(() => new MemoryStream(bytes));
-                        });
-                }
-                finally { ThumbGate.Release(); }
-            }
-            catch (OperationCanceledException) { }
-            catch { }
-        });
-        await Task.WhenAll(work);
     }
 
     void ApplyFileFilter()
@@ -386,29 +448,6 @@ public class DownloadsPage : ContentPage
         foreach (var f in filtered) _items.Add(f);
         _empty.Text = _allFiles.Count == 0 ? "Nothing has been downloaded yet" : $"No {(_fileKind == "All" ? "files" : _fileKind.ToLowerInvariant() + " files")} found";
         _empty.IsVisible = _items.Count == 0;
-    }
-
-    static byte[]? Thumb(DlFile file, CancellationToken token)
-    {
-        try
-        {
-            token.ThrowIfCancellationRequested();
-            var size = new Android.Util.Size(192, 108);
-            Android.Graphics.Bitmap? bmp;
-            if (file.Path.Length > 0)
-                bmp = Android.Media.ThumbnailUtils.CreateVideoThumbnail(new Java.IO.File(file.Path), size, null);
-            else
-                bmp = Platform.AppContext.ContentResolver!.LoadThumbnail(Android.Net.Uri.Parse(file.Link)!, size, null);
-            if (bmp == null) return null;
-            using (bmp)
-            using (var ms = new MemoryStream())
-            {
-                bmp.Compress(Android.Graphics.Bitmap.CompressFormat.Jpeg!, 72, ms);
-                return ms.ToArray();
-            }
-        }
-        catch (OperationCanceledException) { throw; }
-        catch { return null; }
     }
 
     async void OnDelete(object? s, EventArgs e)

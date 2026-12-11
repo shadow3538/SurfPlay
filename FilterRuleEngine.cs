@@ -26,10 +26,12 @@ internal static class FilterRuleEngine
         if (!Uri.TryCreate(pageUrl, UriKind.Absolute, out var page) || !Uri.TryCreate(requestUrl, UriKind.Absolute, out var request)) return null;
         var thirdParty = AdBlock.IsThirdParty(page.Host, request.Host);
 
+        foreach (var rule in snapshot.GetCandidates(request.Host, false))
+            if (rule.Important && rule.Matches(requestUrl, page.Host, thirdParty, kind, false)) return new FilterMatch(true, rule.Tracker);
         foreach (var rule in snapshot.GetCandidates(request.Host, true))
             if (rule.Matches(requestUrl, page.Host, thirdParty, kind, false)) return new FilterMatch(false, false);
         foreach (var rule in snapshot.GetCandidates(request.Host, false))
-            if (rule.Matches(requestUrl, page.Host, thirdParty, kind, false)) return new FilterMatch(true, rule.Tracker);
+            if (!rule.Important && rule.Matches(requestUrl, page.Host, thirdParty, kind, false)) return new FilterMatch(true, rule.Tracker);
         return null;
     }
 
@@ -38,10 +40,12 @@ internal static class FilterRuleEngine
         var snapshot = _rules;
         if (!Uri.TryCreate(pageUrl, UriKind.Absolute, out var page) || !Uri.TryCreate(targetUrl, UriKind.Absolute, out var target)) return null;
         var thirdParty = AdBlock.IsThirdParty(page.Host, target.Host);
+        foreach (var rule in snapshot.GetCandidates(target.Host, false))
+            if (rule.Important && rule.Matches(targetUrl, page.Host, thirdParty, ResourceKind.Subdocument, true)) return true;
         foreach (var rule in snapshot.GetCandidates(target.Host, true))
             if (rule.Matches(targetUrl, page.Host, thirdParty, ResourceKind.Subdocument, true)) return false;
         foreach (var rule in snapshot.GetCandidates(target.Host, false))
-            if (rule.Matches(targetUrl, page.Host, thirdParty, ResourceKind.Subdocument, true)) return true;
+            if (!rule.Important && rule.Matches(targetUrl, page.Host, thirdParty, ResourceKind.Subdocument, true)) return true;
         return null;
     }
 
@@ -73,21 +77,25 @@ internal static class FilterRuleEngine
         {
             var line = raw.Trim();
             if (line.Length < 4 || line[0] == '!' || line[0] == '[') continue;
-            if (line.Contains("#@#", StringComparison.Ordinal) || line.Contains("#?#", StringComparison.Ordinal) ||
-                line.Contains("#$#", StringComparison.Ordinal) || line.Contains("#%#", StringComparison.Ordinal))
+            if (line.Contains("#?#", StringComparison.Ordinal) || line.Contains("#$#", StringComparison.Ordinal) ||
+                line.Contains("#%#", StringComparison.Ordinal))
             { unsupported++; continue; }
 
+            var cosmeticExceptionAt = line.IndexOf("#@#", StringComparison.Ordinal);
             var cosmeticAt = line.IndexOf("##", StringComparison.Ordinal);
-            if (cosmeticAt >= 0 && !line.StartsWith("@@", StringComparison.Ordinal))
+            var isCosmeticException = cosmeticExceptionAt >= 0;
+            var cosmeticIndex = isCosmeticException ? cosmeticExceptionAt : cosmeticAt;
+            if (cosmeticIndex >= 0 && !line.StartsWith("@@", StringComparison.Ordinal))
             {
                 if (cosmetics.Count >= MaxCosmeticRules) { unsupported++; continue; }
-                var domains = line[..cosmeticAt];
-                var selector = line[(cosmeticAt + 2)..].Trim();
+                var domains = line[..cosmeticIndex];
+                var markerLength = isCosmeticException ? 3 : 2;
+                var selector = line[(cosmeticIndex + markerLength)..].Trim();
                 if (selector is "html" or "body" or "*" or ":root" or "head" or "main" or "#app" or "#root") { unsupported++; continue; }
                 if (ValidSelector(selector))
                 {
                     var hosts = ParseDomainList(domains, ',');
-                    if (domains.Length == 0 || hosts != null) cosmetics.Add(new CosmeticRule(hosts, selector));
+                    if (domains.Length == 0 || hosts != null) cosmetics.Add(new CosmeticRule(hosts, selector, isCosmeticException));
                     else unsupported++;
                 }
                 else unsupported++;
@@ -104,7 +112,7 @@ internal static class FilterRuleEngine
             if (pattern.Length < 4 && !pattern.StartsWith("||", StringComparison.Ordinal)) { unsupported++; continue; }
             if (!TryOptions(optionText, out var options)) { unsupported++; continue; }
             if (!TryBuildRegex(pattern, options.MatchCase, out var regex, out var hostAnchor)) { unsupported++; continue; }
-            var rule = new NetworkRule(regex!, options.MatchCase, LongestLiteral(pattern), hostAnchor, options.Types, options.NegativeTypes, options.ThirdParty, options.Domains, options.Popup, trackerSource);
+            var rule = new NetworkRule(regex!, options.MatchCase, LongestLiteral(pattern), hostAnchor, options.Types, options.NegativeTypes, options.ThirdParty, options.Domains, options.Popup, options.Important, trackerSource);
             (isException ? exceptions : blocks).Add(rule);
         }
     }
@@ -116,7 +124,9 @@ internal static class FilterRuleEngine
             selector.Contains("</", StringComparison.OrdinalIgnoreCase) || selector.Contains(":has", StringComparison.OrdinalIgnoreCase) ||
             selector.Contains(":xpath", StringComparison.OrdinalIgnoreCase) || selector.Contains(":-abp", StringComparison.OrdinalIgnoreCase) ||
             selector.Contains(":remove", StringComparison.OrdinalIgnoreCase) || selector.Contains(":style", StringComparison.OrdinalIgnoreCase) ||
-            selector.Contains(":contains", StringComparison.OrdinalIgnoreCase)) return false;
+            selector.Contains(":contains", StringComparison.OrdinalIgnoreCase) ||
+            selector.Contains("url(", StringComparison.OrdinalIgnoreCase) ||
+            selector.Contains("@import", StringComparison.OrdinalIgnoreCase)) return false;
         var downloadWords = new[] { "download", "dlbtn", "getfile", "get-file", "direct-link", "mirror" };
         return !downloadWords.Any(x => selector.Contains(x, StringComparison.OrdinalIgnoreCase));
     }
@@ -142,6 +152,7 @@ internal static class FilterRuleEngine
         internal bool MatchCase;
         internal string[]? Domains;
         internal bool Popup;
+        internal bool Important;
     }
 
     static bool TryOptions(string text, out ParsedOptions options)
@@ -151,10 +162,12 @@ internal static class FilterRuleEngine
         foreach (var raw in text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             var opt = raw.ToLowerInvariant();
-            if (opt == "third-party") { options.ThirdParty = 1; continue; }
-            if (opt == "~third-party") { options.ThirdParty = -1; continue; }
+            if (opt is "third-party" or "3p") { options.ThirdParty = 1; continue; }
+            if (opt is "~third-party" or "~3p" or "1p") { options.ThirdParty = -1; continue; }
+            if (opt == "~1p") { options.ThirdParty = 1; continue; }
             if (opt == "match-case") { options.MatchCase = true; continue; }
             if (opt == "popup") { options.Popup = true; continue; }
+            if (opt == "important") { options.Important = true; continue; }
             if (opt.StartsWith("domain="))
             {
                 if (options.Domains != null) return false;
@@ -176,7 +189,7 @@ internal static class FilterRuleEngine
         kind = name switch
         {
             "script" => ResourceKind.Script, "image" => ResourceKind.Image, "stylesheet" => ResourceKind.Stylesheet,
-            "object" => ResourceKind.Object, "xmlhttprequest" => ResourceKind.XmlHttpRequest, "subdocument" => ResourceKind.Subdocument,
+            "object" => ResourceKind.Object, "xmlhttprequest" or "xhr" => ResourceKind.XmlHttpRequest, "subdocument" or "frame" => ResourceKind.Subdocument,
             "font" => ResourceKind.Font, "media" => ResourceKind.Media, "websocket" => ResourceKind.WebSocket, "other" => ResourceKind.Other,
             _ => (ResourceKind)(-1)
         };
@@ -217,6 +230,11 @@ internal static class FilterRuleEngine
                     if (i == pattern.Length - 1) b.Append('$');
                     else return false;
                 }
+                else if (c == '\\')
+                {
+                    if (i + 1 >= pattern.Length) return false;
+                    b.Append(Regex.Escape(pattern[++i].ToString()));
+                }
                 else b.Append(Regex.Escape(c.ToString()));
             }
 
@@ -253,9 +271,10 @@ internal static class FilterRuleEngine
         readonly int _thirdParty;
         readonly string[]? _domains;
         readonly bool _popupOnly;
+        internal bool Important { get; }
         internal bool Tracker { get; }
-        internal NetworkRule(string pattern, bool matchCase, string? needle, string? hostAnchor, HashSet<ResourceKind>? types, HashSet<ResourceKind>? negativeTypes, int thirdParty, string[]? domains, bool popupOnly, bool tracker)
-        { _pattern = pattern; _matchCase = matchCase; _needle = needle; HostAnchor = hostAnchor; _types = types; _negativeTypes = negativeTypes; _thirdParty = thirdParty; _domains = domains; _popupOnly = popupOnly; Tracker = tracker; }
+        internal NetworkRule(string pattern, bool matchCase, string? needle, string? hostAnchor, HashSet<ResourceKind>? types, HashSet<ResourceKind>? negativeTypes, int thirdParty, string[]? domains, bool popupOnly, bool important, bool tracker)
+        { _pattern = pattern; _matchCase = matchCase; _needle = needle; HostAnchor = hostAnchor; _types = types; _negativeTypes = negativeTypes; _thirdParty = thirdParty; _domains = domains; _popupOnly = popupOnly; Important = important; Tracker = tracker; }
         internal bool Matches(string url, string pageHost, bool thirdParty, ResourceKind kind, bool popup)
         {
             try
@@ -283,7 +302,7 @@ internal static class FilterRuleEngine
         }
     }
 
-    sealed record CosmeticRule(string[]? Domains, string Selector)
+    sealed record CosmeticRule(string[]? Domains, string Selector, bool Exception)
     {
         internal bool Applies(string host)
         {
@@ -357,15 +376,20 @@ internal static class FilterRuleEngine
             pageHost = (pageHost ?? "").ToLowerInvariant();
             if (_cosmeticCache.TryGetValue(pageHost, out var cached)) return cached;
 
+            var exceptions = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var rule in _cosmetics)
+                if (rule.Exception && rule.Applies(pageHost)) exceptions.Add(rule.Selector);
+
             var specific = new List<string>();
             var generic = new List<string>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var rule in _cosmetics)
             {
+                if (rule.Exception || exceptions.Contains(rule.Selector) || !rule.Applies(pageHost)) continue;
                 var isSpecific = rule.Domains is { Length: > 0 };
                 if (!isSpecific && generic.Count >= 900) continue;
                 if (isSpecific && specific.Count >= 900) continue;
-                if (!rule.Applies(pageHost) || !seen.Add(rule.Selector)) continue;
+                if (!seen.Add(rule.Selector)) continue;
                 (isSpecific ? specific : generic).Add(rule.Selector);
             }
             var selectors = specific.Concat(generic).ToArray();

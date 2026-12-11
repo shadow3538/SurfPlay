@@ -86,12 +86,6 @@ public static class NavigationService
         await nav.PushModalAsync(new AboutPage());
     }
 
-    public static async Task OpenIncognitoTab()
-    {
-        await Go(Destination.Browser);
-        if (App.BrowserPage != null) await App.BrowserPage.OpenNewTab(true);
-    }
-
     public static async Task OpenHistory()
     {
         var nav = App.Tabs?.Navigation;
@@ -99,7 +93,4 @@ public static class NavigationService
         await CloseModals();
         await nav.PushModalAsync(new BrowserHistoryPage());
     }
-
-    public static Task OpenBookmarks() =>
-        App.BrowserPage?.ShowBookmarks() ?? Task.CompletedTask;
 }

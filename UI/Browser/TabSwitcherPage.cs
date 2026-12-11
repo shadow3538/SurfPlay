@@ -2,7 +2,7 @@ using Microsoft.Maui.Controls.Shapes;
 
 namespace SurfPlay;
 
-public sealed record TabInfo(int Index, string Title, string Host, byte[]? Icon, bool Incognito, bool Current, bool Playing, bool Blank, byte[]? Preview = null);
+public sealed record TabInfo(int Index, string Title, string Host, byte[]? Icon, bool Incognito, bool Current, bool Playing, bool Blank, byte[]? Preview = null, string? GroupId = null);
 
 public sealed class TabSwitcherPage : ContentPage
 {
@@ -246,7 +246,7 @@ public sealed class TabSwitcherPage : ContentPage
 
         _info.IsVisible = _private;
         _infoText.Text = IncognitoProfile.Supported
-            ? "History and cache are not saved. Cookies and logins use a separate profile and are removed when all private tabs are closed."
+            ? "History and cache are not saved. Cookies and logins use a separate profile that is never reused; its data is deleted at the latest when the app next starts."
             : "Private browsing is unavailable on this WebView. SurfPlay will block opening a private tab rather than risk sharing cookies with regular tabs.";
 
         var query = (_search.Text ?? string.Empty).Trim();
@@ -306,7 +306,7 @@ public sealed class TabSwitcherPage : ContentPage
         else
             fav.Content = t.Blank ? Icons.Create("plus", 14, Color.FromArgb("#24283A")) : new Label { Text = (string.IsNullOrEmpty(t.Host) ? "•" : t.Host.Substring(0, 1).ToUpperInvariant()), FontSize = 11, FontAttributes = FontAttributes.Bold, TextColor = Color.FromArgb("#24283A"), HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
 
-        var title = new Label { Text = t.Title, FontSize = 12, FontAttributes = FontAttributes.Bold, TextColor = fg, MaxLines = 1, LineBreakMode = LineBreakMode.TailTruncation, VerticalOptions = LayoutOptions.Center };
+        var title = new Label { Text = (t.GroupId != null ? "◧ " : "") + t.Title, FontSize = 12, FontAttributes = FontAttributes.Bold, TextColor = fg, MaxLines = 1, LineBreakMode = LineBreakMode.TailTruncation, VerticalOptions = LayoutOptions.Center };
         var closeBtn = new Grid { WidthRequest = 30, HeightRequest = 30, VerticalOptions = LayoutOptions.Center };
         closeBtn.Add(Icons.Create(_selecting ? (_selected.Contains(t.Index) ? "check-square" : "square") : "close", _selecting ? 20 : 15, fg));
         var index = t.Index;
@@ -325,7 +325,7 @@ public sealed class TabSwitcherPage : ContentPage
 
         var shot = new Grid
         {
-            HeightRequest = 142
+            HeightRequest = 196
         };
 
         if (!t.Blank) shot.Background = new LinearGradientBrush(new GradientStopCollection { new GradientStop(c1, 0f), new GradientStop(c2, 1f) }, new Point(0, 0), new Point(1, 1));

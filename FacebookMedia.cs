@@ -24,7 +24,6 @@ public static class FacebookMedia
     };
 
     static readonly Regex DashRx = new("\"dash_manifest\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"", RegexOptions.Compiled);
-    static readonly Regex AudioRx = new("<AdaptationSet[^>]*(?:contentType|mimeType)=\"audio[^>]*>.*?<BaseURL>(.*?)</BaseURL>", RegexOptions.Compiled | RegexOptions.Singleline | RegexOptions.IgnoreCase);
     static readonly Regex MetaVideoRx = new("<(?:meta|link)\\b[^>]*(?:property|name|rel)=\"(?:og:video(?::secure_url|:url)?|twitter:player:stream|video_src)\"[^>]*(?:content|href)=\"([^\"]+)\"", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     static string? Unescape(string raw)
@@ -100,7 +99,7 @@ public static class FacebookMedia
         var list = new List<Item>();
         var sound = all.Where(x => x.Audio && !x.Video).OrderByDescending(x => x.Bytes).FirstOrDefault();
         Cand? muxed = null;
-        foreach (var g in all.Where(x => x.Video).GroupBy(x => x.Height).OrderByDescending(g => g.Key).Take(3))
+        foreach (var g in all.Where(x => x.Video).GroupBy(x => x.Height).OrderByDescending(g => g.Key).Take(8))
         {
             var best = g.OrderByDescending(x => x.Bytes).First();
             var label = (g.Key >= 720 ? "HD " : "SD ") + (g.Key > 0 ? g.Key + "p" : "video");
@@ -135,8 +134,9 @@ public static class FacebookMedia
         try
         {
             var doc = System.Xml.Linq.XDocument.Parse(xml);
-            string? bestV = null, bestA = null;
-            var bestH = 0; long bestVb = 0, bestAb = 0;
+            string? bestA = null;
+            long bestAb = 0;
+            var videos = new Dictionary<int, (string Url, long Bw)>();
             foreach (var rep in doc.Descendants().Where(e => e.Name.LocalName == "Representation"))
             {
                 var set = rep.Parent;
@@ -148,10 +148,15 @@ public static class FacebookMedia
                 var bw = long.TryParse((string?)rep.Attribute("bandwidth"), out var b) ? b : 0;
                 var h = int.TryParse((string?)rep.Attribute("height"), out var hh) ? hh : 0;
                 if (type.Contains("audio")) { if (bw >= bestAb) { bestAb = bw; bestA = url; } }
-                else if (type.Contains("video")) { if (h > bestH || (h == bestH && bw > bestVb)) { bestH = h; bestVb = bw; bestV = url; } }
+                else if (type.Contains("video") && (!videos.TryGetValue(h, out var old) || bw > old.Bw)) videos[h] = (url, bw);
             }
-            if (bestV != null && bestA != null) list.Add(new Item(bestH >= 720 ? "HD video (with sound)" : "SD video (with sound)", bestV, false, bestA));
-            else if (bestV != null) list.Add(new Item("Video (picture only)", bestV, false));
+            // One option per real resolution (BaseURL-based manifests only; segment-template DASH is not handled here).
+            foreach (var v in videos.OrderByDescending(x => x.Key))
+            {
+                var label = v.Key > 0 ? $"{v.Key}p" : "Video";
+                if (bestA != null) list.Add(new Item($"{label} video (with sound)", v.Value.Url, false, bestA));
+                else list.Add(new Item($"Video (picture only) · {label}", v.Value.Url, false));
+            }
             if (bestA != null) list.Add(new Item("Audio only", bestA, true));
         }
         catch { }

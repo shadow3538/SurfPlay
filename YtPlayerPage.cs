@@ -1,7 +1,6 @@
 using Microsoft.Maui.Layouts;
 using Label = Microsoft.Maui.Controls.Label;
 using Button = Microsoft.Maui.Controls.Button;
-using Android.Content;
 using Android.Content.PM;
 using Android.Views;
 using AndroidX.Media3.ExoPlayer;
@@ -19,7 +18,6 @@ public class YtPlayerPage : ContentPage
 {
     const string Ua = "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36";
     static YtPlayerPage? _activePage;
-    public static bool IsCurrentPipTarget => _activePage is { _closed: false } page && App.Tabs?.Navigation.ModalStack.Contains(page) == true;
     bool _minimized;
     readonly PlayerSurface _s = new();
     readonly Label _title = new() { TextColor = Colors.White, FontSize = 14, FontAttributes = FontAttributes.Bold, MaxLines = 2, LineBreakMode = LineBreakMode.TailTruncation, Margin = new Thickness(12, 6) };
@@ -44,7 +42,6 @@ public class YtPlayerPage : ContentPage
     static List<Hit>? _lastList;
     IDispatcherTimer? _timer;
     bool _fullscreenActive;
-    bool _pipActive;
     bool _attachExistingPlayback;
     bool _lastWifiState;
     bool _pendingNetworkQualityUpdate;
@@ -75,10 +72,8 @@ public class YtPlayerPage : ContentPage
         close.Clicked += async (_, _) => await MinimizeAsync();
         var gear = IBtn("sliders");
         gear.Clicked += async (_, _) => await Gear();
-        var pip = IBtn("pip");
-        pip.Clicked += (_, _) => EnterPip();
         var dl = IBtn("download");
-        dl.Clicked += async (_, _) => { await FluentMotion.PressAsync(dl, 0.90); var h = _list[_i]; await DownloadSheet.Show(h.Id, h.Title); };
+        dl.Clicked += async (_, _) => { await FluentMotion.PressAsync(dl, 0.90); var h = _list[_i]; await DownloadSheet.Show(h.Id, h.Title, null, App.BrowserPage?.IsCurrentTabIncognito == true); };
         _auto = Btn(AutoText());
         _auto.Clicked += (_, _) => { AutoPlay.Enabled = !AutoPlay.Enabled; _auto.Text = AutoText(); };
         _fullscreen = IBtn("fullscreen");
@@ -102,7 +97,7 @@ public class YtPlayerPage : ContentPage
             JustifyContent = FlexJustify.End, AlignItems = FlexAlignItems.Center,
             HorizontalOptions = LayoutOptions.End, VerticalOptions = LayoutOptions.Center
         };
-        foreach (var control in new View[] { _loop, _auto, _fullscreen, pip, dl, gear })
+        foreach (var control in new View[] { _loop, _auto, _fullscreen, dl, gear })
         {
             control.Margin = new Thickness(2);
             actions.Children.Add(control);
@@ -128,8 +123,6 @@ public class YtPlayerPage : ContentPage
         _activePage = this;
     }
 
-    static void Trace(string m) => Android.Util.Log.Info("SurfPlay.Nav", m);
-
     public static async Task Open(List<Hit> list, int start, long startMs = 0)
     {
         var old = _activePage;
@@ -142,7 +135,6 @@ public class YtPlayerPage : ContentPage
         }
         var page = new YtPlayerPage(list, start) { _startMs = startMs };
         _activePage = page;
-        Trace("Open new page");
         PlaybackState.Set(PlayState.Full, "open");
         await App.Tabs!.Navigation.PushModalAsync(page, false);
     }
@@ -169,7 +161,6 @@ public class YtPlayerPage : ContentPage
     public async Task MinimizeAsync()
     {
         if (_closed || _minimized || App.Tabs == null) return;
-        Trace("Minimize to background audio");
         if (!PlaybackState.Set(PlayState.Floating, "minimize-audio")) return;
         _minimized = true;
         _s.Suspended = true;
@@ -194,7 +185,6 @@ public class YtPlayerPage : ContentPage
     public async Task RestoreFromFloatingAsync()
     {
         if (_closed || !_minimized || App.Tabs == null) return;
-        Trace("Restore player from background audio");
         if (!PlaybackState.Set(PlayState.Full, "restore-player")) return;
         _minimized = false;
         try
@@ -254,7 +244,6 @@ public class YtPlayerPage : ContentPage
     void OnPopped(object? s, ModalPoppedEventArgs e)
     {
         if (e.Modal != this) return;
-        Trace("OnPopped minimized=" + _minimized);
         if (_minimized) return;
         RestoreFullscreen();
         _closed = true;
@@ -267,12 +256,15 @@ public class YtPlayerPage : ContentPage
         base.OnAppearing();
         if (_started) return;
         _started = true;
-        var ctx = Platform.AppContext;
-        if (PlaybackService.Player == null)
+        try { await PlaybackService.Ensure(); }
+        catch (Exception ex)
         {
-            ctx.StartService(new Intent(ctx, typeof(PlaybackService)));
-            for (int i = 0; i < 60 && PlaybackService.Player == null; i++) await Task.Delay(50);
+            _started = false;
+            Android.Util.Log.Warn("SurfPlay.Nav", "Playback service initialization failed: " + ex.GetType().Name);
+            AppToast.Show("The player service could not start. Please try again.", ToastKind.Warning);
+            return;
         }
+        if (_closed) return;
         _lastWifiState = NetworkManager.IsWifi;
         NetworkManager.WifiStateChanged += OnPlaybackNetworkChanged;
         PlaybackService.Next = () => MainThread.BeginInvokeOnMainThread(async () => await Step(1));
@@ -622,96 +614,6 @@ public class YtPlayerPage : ContentPage
     {
         _startMs = Math.Max(0, position);
         await Load(_i);
-    }
-
-    Android.App.PictureInPictureParams BuildPipParams(bool autoEnter)
-    {
-        var builder = new Android.App.PictureInPictureParams.Builder();
-        var ratio = 16d / 9d;
-        try
-        {
-            var player = PlaybackService.Player;
-            var size = player?.GetType().GetProperty("VideoSize")?.GetValue(player);
-            if (size != null)
-            {
-                var width = Convert.ToInt32(size.GetType().GetProperty("Width")?.GetValue(size) ?? 0);
-                var height = Convert.ToInt32(size.GetType().GetProperty("Height")?.GetValue(size) ?? 0);
-                var pixelRatio = Convert.ToDouble(size.GetType().GetProperty("PixelWidthHeightRatio")?.GetValue(size) ?? 1d);
-                if (width > 0 && height > 0 && pixelRatio > 0) ratio = width * pixelRatio / height;
-            }
-        }
-        catch { }
-        ratio = Math.Clamp(ratio, 1d / 2.39d, 2.39d);
-        builder.SetAspectRatio(new Android.Util.Rational((int)Math.Round(ratio * 1000), 1000));
-        try
-        {
-            var rect = new Android.Graphics.Rect();
-            if (_s.Native?.GetGlobalVisibleRect(rect) == true && rect.Width() > 0 && rect.Height() > 0)
-                builder.SetSourceRectHint(rect);
-        }
-        catch { }
-        if (Android.OS.Build.VERSION.SdkInt >= Android.OS.BuildVersionCodes.S)
-        {
-            builder.SetSeamlessResizeEnabled(true);
-            builder.SetAutoEnterEnabled(autoEnter);
-        }
-        return builder.Build()!;
-    }
-
-    void EnterPip()
-    {
-        var activity = Platform.CurrentActivity;
-        if (activity == null || Android.OS.Build.VERSION.SdkInt < Android.OS.BuildVersionCodes.O ||
-            !activity.PackageManager!.HasSystemFeature(PackageManager.FeaturePictureInPicture))
-        {
-            AppToast.Show("Picture in picture is not available on this phone", ToastKind.Warning);
-            return;
-        }
-        try
-        {
-            _s.Native?.HideController();
-            var parameters = BuildPipParams(true);
-            activity.SetPictureInPictureParams(parameters);
-            activity.EnterPictureInPictureMode(parameters);
-        }
-        catch { AppToast.Show("Could not start picture in picture", ToastKind.Warning); }
-    }
-
-    public static bool TryEnterPipOnLeave()
-    {
-        var page = _activePage;
-        var player = PlaybackService.Player;
-        if (page == null || page._closed || page._minimized || page._pipActive || player == null ||
-            !player.PlayWhenReady || App.Tabs?.Navigation.ModalStack.Contains(page) != true ||
-            Android.OS.Build.VERSION.SdkInt < Android.OS.BuildVersionCodes.O) return false;
-        try
-        {
-            var activity = Platform.CurrentActivity;
-            if (activity == null || !activity.PackageManager!.HasSystemFeature(PackageManager.FeaturePictureInPicture)) return false;
-            page._s.Native?.HideController();
-            var parameters = page.BuildPipParams(true);
-            activity.SetPictureInPictureParams(parameters);
-            return activity.EnterPictureInPictureMode(parameters);
-        }
-        catch { return false; }
-    }
-
-    public static void OnPipChanged(bool inPip)
-    {
-        var page = _activePage;
-        if (page == null) return;
-        page._pipActive = inPip;
-        if (inPip)
-        {
-            // The app lifecycle may have disabled video tracks during the PiP transition.
-            PlaybackService.AppVisible = true;
-            PlaybackService.SetVideo(true);
-            page._s.Native?.Player?.Play();
-        }
-        page._topBar.IsVisible = !inPip && !page._fullscreenActive;
-        page._bottomBar.IsVisible = !inPip && !page._fullscreenActive;
-        page._exitFs.IsVisible = !inPip && page._fullscreenActive;
-        if (inPip) page._s.Native?.HideController();
     }
 
     void ToggleFullscreen()

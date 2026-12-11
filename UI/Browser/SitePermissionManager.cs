@@ -15,10 +15,21 @@ public static class SitePermissionManager
         try
         {
             var json = Preferences.Get(StoreKey, string.Empty);
-            return string.IsNullOrWhiteSpace(json)
-                ? new(StringComparer.OrdinalIgnoreCase)
+            var loaded = string.IsNullOrWhiteSpace(json)
+                ? new Dictionary<string, Dictionary<string, string>>()
                 : JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(json)
-                    ?? new(StringComparer.OrdinalIgnoreCase);
+                    ?? new Dictionary<string, Dictionary<string, string>>();
+            var normalized = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var pair in loaded)
+            {
+                var key = OriginKey(pair.Key);
+                if (key.Length == 0 || pair.Value == null) continue;
+                var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var item in pair.Value)
+                    if ((item.Key == "camera" || item.Key == "microphone") && (item.Value == "allow" || item.Value == "deny")) values[item.Key] = item.Value;
+                if (values.Count > 0) normalized[key] = values;
+            }
+            return normalized;
         }
         catch { return new(StringComparer.OrdinalIgnoreCase); }
     }
@@ -26,7 +37,9 @@ public static class SitePermissionManager
     static string OriginKey(string? origin)
     {
         if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri) ||
-            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)) return string.Empty;
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
+            !string.IsNullOrEmpty(uri.UserInfo) || uri.AbsolutePath != "/" || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment)) return string.Empty;
+        if (string.IsNullOrWhiteSpace(uri.Host) || uri.Host.Length > 253) return string.Empty;
         return uri.GetLeftPart(UriPartial.Authority).TrimEnd('/').ToLowerInvariant();
     }
 
@@ -128,13 +141,21 @@ public static class SitePermissionManager
             {
                 var status = await Permissions.CheckStatusAsync<Permissions.Camera>();
                 if (status != PermissionStatus.Granted) status = await MainThread.InvokeOnMainThreadAsync(async () => await Permissions.RequestAsync<Permissions.Camera>());
-                if (status != PermissionStatus.Granted) { request.Deny(); return; }
+                if (status != PermissionStatus.Granted)
+                {
+                    if (!incognito) SetDecision(origin, "camera", "ask");
+                    request.Deny(); return;
+                }
             }
             if (supported.Contains(Microphone))
             {
                 var status = await Permissions.CheckStatusAsync<Permissions.Microphone>();
                 if (status != PermissionStatus.Granted) status = await MainThread.InvokeOnMainThreadAsync(async () => await Permissions.RequestAsync<Permissions.Microphone>());
-                if (status != PermissionStatus.Granted) { request.Deny(); return; }
+                if (status != PermissionStatus.Granted)
+                {
+                    if (!incognito) SetDecision(origin, "microphone", "ask");
+                    request.Deny(); return;
+                }
             }
 
             if (persist)

@@ -37,6 +37,19 @@ public static class DownloadRepository
 
             if (jobs != null)
             {
+                // Query the media library once for the entire recovery pass instead of
+                // rescanning MediaStore separately for every interrupted history item.
+                List<FileItem> librarySnapshot;
+                try
+                {
+                    bool needsRecovery = jobs.Any(j =>
+                    {
+                        var state = string.IsNullOrEmpty(j.State) ? DlState.Infer(j.Status) : j.State;
+                        return DlState.IsActive(state) || state == DlState.Failed;
+                    });
+                    librarySnapshot = needsRecovery ? LibraryFiles.List() : new List<FileItem>();
+                }
+                catch { librarySnapshot = new List<FileItem>(); }
                 lock (DlJob.All)
                 {
                     DlJob.All.Clear();
@@ -46,11 +59,24 @@ public static class DownloadRepository
                         job.Status ??= job.State;
                         job.Headers ??= "{}";
 
-                        if (DlState.IsActive(job.State))
+                        // A file may have been fully saved just before the app stopped.
+                        // Reconcile its durable output before marking an interrupted job failed.
+                        if (DlState.IsActive(job.State) || job.State == DlState.Failed)
                         {
-                            job.State = DlState.Failed;
-                            job.Status = "Interrupted — retry available";
-                            job.UpdatedAt = DateTimeOffset.UtcNow;
+                            if (DownloadService.HasVerifiedOutput(job, librarySnapshot))
+                            {
+                                job.State = DlState.Completed;
+                                job.Status = "Completed · recovered from saved file";
+                                job.Pct = 100;
+                                if (job.BytesTotal > 0) job.BytesDone = job.BytesTotal;
+                                job.UpdatedAt = DateTimeOffset.UtcNow;
+                            }
+                            else if (DlState.IsActive(job.State))
+                            {
+                                job.State = DlState.Failed;
+                                job.Status = "Interrupted — retry available";
+                                job.UpdatedAt = DateTimeOffset.UtcNow;
+                            }
                         }
                         job.SpeedBps = 0;
                         job.EtaSeconds = -1;
@@ -91,6 +117,21 @@ public static class DownloadRepository
         NotifyChanged();
     }
 
+    public static void ClearPrivateJobs(string privateSessionId)
+    {
+        if (string.IsNullOrWhiteSpace(privateSessionId)) return;
+        LoadOnce();
+        List<DlJob> discard;
+        lock (DlJob.All)
+        {
+            discard = DlJob.All.Where(job => job.IsPrivate && job.PrivateSessionId == privateSessionId &&
+                (DlState.IsFinished(job.State) || job.State == DlState.Paused)).ToList();
+            foreach (var job in discard) DlJob.All.Remove(job);
+        }
+        foreach (var job in discard) DownloadService.DiscardPartialData(job);
+        Save();
+    }
+
     public static void NotifyChanged()
     {
         try { Changed?.Invoke(); } catch { }
@@ -101,7 +142,7 @@ public static class DownloadRepository
         try
         {
             List<DlJob> snapshot;
-            lock (DlJob.All) snapshot = DlJob.All.ToList();
+            lock (DlJob.All) snapshot = DlJob.All.Where(job => !job.IsPrivate).ToList();
             var directory = Path.GetDirectoryName(FilePath)!;
             Directory.CreateDirectory(directory);
             var temp = FilePath + ".tmp";

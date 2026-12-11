@@ -21,15 +21,6 @@ public static class NetworkManager
         }
     }
 
-    public static bool HasInternet
-    {
-        get
-        {
-            try { return Connectivity.Current.NetworkAccess == NetworkAccess.Internet; }
-            catch { return false; }
-        }
-    }
-
     public static string Profile => IsWifi ? "Wi-Fi" : "Mobile / Other";
 
     static void OnConnectivityChanged(object? sender, ConnectivityChangedEventArgs e)

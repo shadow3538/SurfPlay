@@ -123,13 +123,14 @@ sealed class PickBridge : Java.Lang.Object
     readonly Action<string, string> _picked;
     readonly Action _cancel;
     readonly Func<string?> _token;
-    public PickBridge(Action<string, string> picked, Action cancel, Func<string?> token) { _picked = picked; _cancel = cancel; _token = token; }
+    readonly Func<string?> _currentPage;
+    public PickBridge(Action<string, string> picked, Action cancel, Func<string?> token, Func<string?> currentPage) { _picked = picked; _cancel = cancel; _token = token; _currentPage = currentPage; }
 
     [JavascriptInterface, Java.Interop.Export("picked")]
     public void Picked(string? nonce, string? selector)
     {
         var active = _token();
-        if (active == null || nonce != active) return;
+        if (active == null || nonce != active || !BridgeSecurity.IsAllowedPage(_currentPage())) return;
         if (!string.IsNullOrWhiteSpace(selector) && selector.Length < 400) _picked(active, selector);
     }
 
@@ -137,6 +138,6 @@ sealed class PickBridge : Java.Lang.Object
     public void Cancel(string? nonce)
     {
         var active = _token();
-        if (active != null && nonce == active) _cancel();
+        if (active != null && nonce == active && BridgeSecurity.IsAllowedPage(_currentPage())) _cancel();
     }
 }

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
+using System.Security.Cryptography;
 
 namespace SurfPlay;
 
@@ -124,12 +125,17 @@ public static class FilterListManager
         try
         {
             var info = new FileInfo(path);
-            if (!force && info.Exists && DateTime.UtcNow - info.LastWriteTimeUtc < maxAge &&
-                validator(await File.ReadAllTextAsync(path).ConfigureAwait(false)))
-                return (true, false);
+            if (!force && info.Exists && DateTime.UtcNow - info.LastWriteTimeUtc < maxAge)
+            {
+                var cached = await File.ReadAllTextAsync(path).ConfigureAwait(false);
+                if (validator(cached) && EnsureIntegrity(path, cached, true)) return (true, false);
+            }
 
             using var response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
+            var finalUri = response.RequestMessage?.RequestUri;
+            if (finalUri == null || finalUri.Scheme != Uri.UriSchemeHttps || !IsAllowedSourceHost(finalUri.Host))
+                throw new InvalidDataException("Filter source redirected to an untrusted or non-HTTPS host.");
             if (response.Content.Headers.ContentLength is long length && (length <= 0 || length > MaxListBytes))
                 throw new InvalidDataException("Filter list size is outside the accepted limit.");
 
@@ -153,16 +159,55 @@ public static class FilterListManager
                 var exceptions = text.Split('\n').Count(l => l.StartsWith("@@", StringComparison.Ordinal));
                 if (rules > 0 && exceptions * 100 / rules > 40) throw new InvalidDataException("Downloaded filter list looks unsafe (too many exceptions).");
             }
-            try { if (File.Exists(path)) File.Copy(path, path + ".bak", true); } catch { }
+            // Preserve only a known-good previous list for rollback.
+            try
+            {
+                if (File.Exists(path))
+                {
+                    var previous = await File.ReadAllTextAsync(path).ConfigureAwait(false);
+                    if (validator(previous) && EnsureIntegrity(path, previous, true))
+                    {
+                        File.Copy(path, path + ".bak", true);
+                        await WriteAtomicallyAsync(path + ".bak.sha256", HashText(previous)).ConfigureAwait(false);
+                    }
+                }
+            }
+            catch { }
             await WriteAtomicallyAsync(path, text).ConfigureAwait(false);
+            await WriteAtomicallyAsync(path + ".sha256", HashText(text)).ConfigureAwait(false);
             return (true, true);
         }
         catch (Exception ex)
         {
             _lastError = string.IsNullOrWhiteSpace(_lastError) ? ex.Message : _lastError + " | " + ex.Message;
 
-            try { return (File.Exists(path) && validator(await File.ReadAllTextAsync(path).ConfigureAwait(false)), false); }
-            catch { return (false, false); }
+            try
+            {
+                if (File.Exists(path))
+                {
+                    var activeText = await File.ReadAllTextAsync(path).ConfigureAwait(false);
+                    if (validator(activeText) && EnsureIntegrity(path, activeText, true)) return (true, false);
+                }
+            }
+            catch { }
+
+            // If the active list is damaged, restore the last validated backup atomically.
+            try
+            {
+                var backup = path + ".bak";
+                if (File.Exists(backup))
+                {
+                    var backupText = await File.ReadAllTextAsync(backup).ConfigureAwait(false);
+                    if (validator(backupText) && EnsureIntegrity(backup, backupText, true))
+                    {
+                        await WriteAtomicallyAsync(path, backupText).ConfigureAwait(false);
+                        await WriteAtomicallyAsync(path + ".sha256", HashText(backupText)).ConfigureAwait(false);
+                        return (true, false);
+                    }
+                }
+            }
+            catch { }
+            return (false, false);
         }
     }
 
@@ -189,10 +234,46 @@ public static class FilterListManager
             var info = new FileInfo(path);
             if (info.Length <= 0 || info.Length > MaxListBytes) return "";
             var text = File.ReadAllText(path);
-            return validator(text) ? text : "";
+            if (validator(text) && EnsureIntegrity(path, text, true)) return text;
+            var backup = path + ".bak";
+            if (!File.Exists(backup)) return "";
+            var backupText = File.ReadAllText(backup);
+            if (!validator(backupText) || !EnsureIntegrity(backup, backupText, true)) return "";
+            try
+            {
+                File.Copy(backup, path, true);
+                File.WriteAllText(path + ".sha256", HashText(backupText), new UTF8Encoding(false));
+            }
+            catch { }
+            return backupText;
         }
         catch { return ""; }
     }
+
+    static string HashText(string content) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
+
+    static bool EnsureIntegrity(string path, string content, bool createLegacySidecar)
+    {
+        try
+        {
+            var expected = HashText(content);
+            var sidecar = path + ".sha256";
+            if (!File.Exists(sidecar))
+            {
+                if (!createLegacySidecar) return false;
+                File.WriteAllText(sidecar, expected, new UTF8Encoding(false));
+                return true;
+            }
+            var actual = File.ReadAllText(sidecar).Trim();
+            return actual.Length == expected.Length && string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return false; }
+    }
+
+    static bool IsAllowedSourceHost(string host) =>
+        host.Equals("raw.githubusercontent.com", StringComparison.OrdinalIgnoreCase) ||
+        host.Equals("easylist.to", StringComparison.OrdinalIgnoreCase) ||
+        host.Equals("www.easylist.to", StringComparison.OrdinalIgnoreCase);
 
     static bool IsValidHosts(string text)
     {

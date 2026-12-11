@@ -31,11 +31,13 @@ public partial class App : Application
 
     public static void ApplyTheme()
     {
-        if (Application.Current != null)
-            Application.Current.UserAppTheme = Preferences.Get("theme", 0) switch { 1 => AppTheme.Light, 2 => AppTheme.Dark, _ => AppTheme.Unspecified };
+        // The saved preference is the single source of truth. Set UserAppTheme only when it
+        // changes; RequestedThemeChanged then triggers the (coalesced) palette apply, so no
+        // timed re-apply is needed and the UI never shows an intermediate wrong theme.
+        var target = Preferences.Get("theme", 0) switch { 1 => AppTheme.Light, 2 => AppTheme.Dark, _ => AppTheme.Unspecified };
+        if (Application.Current != null && Application.Current.UserAppTheme != target)
+            Application.Current.UserAppTheme = target;
         ThemePalette.Apply();
-
-        _ = Task.Delay(300).ContinueWith(_ => ThemePalette.Apply());
     }
 
     static void BuildTabs()
@@ -50,14 +52,6 @@ public partial class App : Application
         var w = new Window(new SplashPage());
         w.Stopped += (_, _) =>
         {
-            // Android can report the MAUI window as stopped while it is entering PiP.
-            // Keep video tracks and the active browser/player session alive in that case.
-            if (Platform.CurrentActivity?.IsInPictureInPictureMode == true ||
-                BrowserPage?.IsPipSessionReady == true)
-            {
-                PlaybackService.AppVisible = true;
-                return;
-            }
             PlaybackState.AppStopped();
             PlaybackService.AppVisible = false;
             PlaybackService.SetVideo(false);
@@ -86,13 +80,6 @@ public partial class App : Application
         _ = Tabs.FadeTo(1, 140, Easing.CubicOut);
         ShellShown = true;
         Drain();
-        if (!Preferences.Get("theme_setup_done", false) && Tabs != null)
-        {
-            await Task.Delay(240);
-            try { await Tabs.Navigation.PushModalAsync(new ThemeSetupPage(), false); }
-            catch { Preferences.Set("theme_setup_done", true); }
-        }
-
         NavigationService.PrewarmNavigation();
         _ = Task.Run(SecureData.Warm);
         _ = Task.Delay(6000).ContinueWith(_ => { UpdateChecker.ShowPending(); _ = UpdateChecker.CheckAsync(false); });
@@ -120,7 +107,6 @@ public partial class App : Application
 
     static async Task OpenPlayingMediaCore()
     {
-        Android.Util.Log.Info("SurfPlay.Nav", "OpenPlayingMedia");
         if (Tabs == null) return;
         var id = PlaybackService.Player?.CurrentMediaItem?.MediaId ?? "";
         if (id.StartsWith("yt:", StringComparison.Ordinal))
@@ -161,12 +147,6 @@ public partial class App : Application
         browser.Navigate(url);
     }
 
-    internal static void OnBrowserPageReady()
-    {
-        BrowserPage = (Tabs as MainShell)?.BrowserPage;
-        if (ShellShown) Drain();
-    }
-
     public static async Task HandleLink(string text)
     {
         var m = Regex.Match(text, @"https?://\S+");
@@ -180,7 +160,7 @@ public partial class App : Application
         }
         var vid = VideoId.TryParse(url);
         if (vid == null) { OpenInBrowser(url); return; }
-        try { await DownloadSheet.Show(vid.Value.Value, null); }
+        try { await DownloadSheet.Show(vid.Value.Value, null, url, BrowserPage?.IsCurrentTabIncognito == true); }
         catch (Exception ex)
         {
             var host = (Page?)BrowserPage ?? Home;
@@ -212,8 +192,26 @@ public partial class App : Application
     static async Task OpenSharedLink(string url, bool preferNewTab)
     {
         if (Tabs == null || BrowserPage == null) return;
+        // Shared single video links go straight to the compact download sheet instead of the
+        // browser; everything else (normal sites, VIEW intents, playlists) opens as before.
+        var shared = IncomingLinks.TakeShared(url);
+        if (shared && VideoId.TryParse(url) != null
+            && !url.Contains("list=PL", StringComparison.OrdinalIgnoreCase)
+            && !url.Contains("/playlist", StringComparison.OrdinalIgnoreCase))
+        {
+            await HandleLink(url);
+            return;
+        }
+        // Shared direct media files (.mp4/.webm/.m3u8/.mp3 ...) get a download picker too.
+        if (shared && SurfPlay.BrowserPage.LooksLikeDirectMedia(url))
+        {
+            await NavigationService.Go(Destination.Browser);
+            await BrowserPage.OfferSharedMedia(url);
+            return;
+        }
         await NavigationService.Go(Destination.Browser);
-        await BrowserPage.OpenExternal(url, preferNewTab);
+        if (shared) await BrowserPage.OpenSharedPage(url);
+        else await BrowserPage.OpenExternal(url, preferNewTab);
     }
 
     static string _lastClip = "";

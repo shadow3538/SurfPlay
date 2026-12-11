@@ -16,7 +16,6 @@ public static class PlaybackState
         {
             var from = _current;
             var ok = from != to && !(from == PlayState.Stopped && to is PlayState.Floating or PlayState.Background);
-            Android.Util.Log.Info("SurfPlay.State", $"{from} -> {to} ({reason}) {(ok ? "ok" : "REJECTED")}");
             if (!ok) return false;
             _current = to;
             return true;

@@ -105,7 +105,7 @@ public class SettingsPage : ContentPage
             });
         });
 
-        AddSection("Browser & Search", "Search engine, tabs, reading and start screen", "browser search engine tabs session incognito private shortcuts start screen customize customization wallpaper themes accent color top stories news sources articles copy text selection reading desktop", body =>
+        AddSection("Browser & Search", "Search engine, tabs, reading and start screen", "browser search engine tabs session incognito private shortcuts start screen customize customization wallpaper themes accent color copy text selection reading desktop", body =>
         {
             SubHead(body, "Search & history");
             SettingsKit.Row(body, "⌕", "Default search engine", "Used when searching from the address bar", () => Preferences.Get("browser_search_engine", "Google"), async () =>
@@ -134,13 +134,6 @@ public class SettingsPage : ContentPage
             SettingsKit.Toggle(body, "✎", "Allow copying text on every site", "Select and copy text even where a website switches selection off", "browser_force_select", true);
             SubHead(body, "Start screen layout");
             SettingsKit.Toggle(body, "◉", "Quick access shortcuts", "Show the circular website shortcuts on the browser start screen", "start_show_quick_access", true, _ => App.BrowserPage?.ApplyStartPagePreferences());
-            SettingsKit.Toggle(body, "▦", "Browser tools", "Show History, Saved and New tab shortcuts", "start_show_browser_tools", true, _ => App.BrowserPage?.ApplyStartPagePreferences());
-            SettingsKit.Toggle(body, "🛡", "Privacy at a glance", "Show the privacy summary card on the start screen", "start_show_privacy_card", true, _ => App.BrowserPage?.ApplyStartPagePreferences());
-            SettingsKit.Toggle(body, "📰", "Top stories on start screen", "Shows news headlines from a public feed. Turn off to stop these requests", ArticleFeed.EnabledKey, false, _ => App.BrowserPage?.ReloadArticles());
-            SettingsKit.Row(body, "🗞", "News sources & categories", "Pick sources by category or add any news website", () => ArticleFeed.SelectedCount + " on", async () =>
-            {
-                await Navigation.PushModalAsync(new NewsSourcesPage(), false);
-            });
             SettingsKit.Row(body, "↺", "Reset quick access shortcuts", "Restores the default circular shortcut list", null, async () =>
             {
                 if (!await PremiumDialog.ConfirmAsync(this, "Reset shortcuts", "Replace your shortcuts with the defaults?", "Reset", "Cancel", true)) return;
@@ -226,7 +219,7 @@ public class SettingsPage : ContentPage
             SettingsKit.Info(body, "📶", "Current network", NetworkManager.Profile + (DataSaver.Active ? " · data saver active" : " · data saver inactive"));
         });
 
-        AddSection("Appearance & Theme", "App theme, colours, wallpaper and visual style", "appearance theme light dark system colour color palette picture background browser home wallpaper glass wallpaper", body =>
+        AddSection("Appearance & Theme", "App theme and accent colour", "appearance theme light dark system colour color palette picture background browser home wallpaper glass wallpaper", body =>
         {
             SubHead(body, "Appearance");
             SettingsKit.Toggle(body, "◈", "Frosted Glass UI", "Translucent surfaces with lightweight highlights; no live background blur", "surfplay_glass_enabled", true, _ => { GlassDesign.Enabled = Preferences.Get("surfplay_glass_enabled", true); GlassDesign.RefreshAll(); });
@@ -238,8 +231,6 @@ public class SettingsPage : ContentPage
                 await picker.Result;
                 AppToast.Show("SurfPlay theme updated.", ToastKind.Success);
             });
-            SettingsKit.Row(body, "🖼", "Create theme from picture", "Extract a matching color palette from your photo", () => Preferences.Get(ThemePalette.SourceKey, "color") == "picture" ? "Photo palette" : "Choose picture", async () => { await ThemePalette.ChoosePictureAsync(this); });
-            SettingsKit.Row(body, "🖼", "Start screen wallpaper", "Choose a built-in wallpaper, colour or your own picture", () => Preferences.Get(BrowserBackground.ModeKey, 0) switch { 1 => "Colour", 2 => "Your picture", 3 => Preferences.Get(BrowserBackground.WallpaperKey, "wallpaper_aurora") switch { "wallpaper_peach" => "Peach", "wallpaper_ocean" => "Ocean", "wallpaper_mist" => "Mist", "wallpaper_prism" => "Prism", "wallpaper_botanical" => "Botanical", "wallpaper_ember" => "Ember", _ => "Aurora" }, _ => "Default" }, () => BrowserBackground.ChooseAsync(this));
         });
 
         AddSection("Advanced Settings", "System behaviour, updates and app information", "advanced system navigation gesture bar hide bottom updates update checker release notes about version developer maintenance", body =>
@@ -255,10 +246,10 @@ public class SettingsPage : ContentPage
         _homeContent = new ScrollView { Content = _root };
         Content = _homeContent;
 
-        _ = Task.Delay(4500).ContinueWith(_ => MainThread.BeginInvokeOnMainThread(() => _ = PrebuildAsync()));
         var settingsIntroPlayed = false;
         Loaded += async (_, _) =>
         {
+            _ = PrebuildBodiesAsync();
             if (settingsIntroPlayed) return;
             settingsIntroPlayed = true;
             var firstItems = _sections.Select(x => x.View).Take(6).ToArray();
@@ -276,6 +267,21 @@ public class SettingsPage : ContentPage
 
     readonly Dictionary<string, VerticalStackLayout> _bodies = new();
     readonly List<(string Title, Action<VerticalStackLayout> Build)> _builders = new();
+    bool _prebuilding;
+
+    // Bodies are built on the UI thread; doing it on the tap made Settings feel laggy. Build them
+    // one at a time shortly after the page appears (a tap on a not-yet-built one still builds it).
+    async Task PrebuildBodiesAsync()
+    {
+        if (_prebuilding) return;
+        _prebuilding = true;
+        await Task.Delay(700);
+        foreach (var (title, build) in _builders.ToList())
+        {
+            try { GetBody(title, build); } catch (Exception ex) { Android.Util.Log.Warn("SurfPlay.Settings", "Prebuild " + title + ": " + ex.GetType().Name); }
+            await Task.Delay(90);
+        }
+    }
 
     VerticalStackLayout GetBody(string title, Action<VerticalStackLayout> build)
     {
@@ -286,15 +292,6 @@ public class SettingsPage : ContentPage
             _bodies[title] = body;
         }
         return body;
-    }
-
-    async Task PrebuildAsync()
-    {
-        foreach (var (title, build) in _builders.ToList())
-        {
-            await Task.Delay(90);
-            try { GetBody(title, build); } catch { }
-        }
     }
 
     void AddSection(string title, string hint, string searchText, Action<VerticalStackLayout> build)
@@ -313,8 +310,22 @@ public class SettingsPage : ContentPage
         row.Add(new VerticalStackLayout { Spacing = 3, VerticalOptions = LayoutOptions.Center, Children = { titleLabel, hintLabel } }, 1, 0);
         row.Add(Icons.Create("chevron-right", 19, null, "MutedLight", "MutedDark"), 2, 0);
 
-        var card = new Border { Padding = 0, Margin = new Thickness(0, 6), Content = row };
-        SurfPlayDesign.ApplyCard(card, 21, true, shadow: false);
+        // One shared card for all categories: each category is a row inside it, separated by a thin line.
+        if (_group == null)
+        {
+            _groupStack = new VerticalStackLayout { Spacing = 0 };
+            _group = new Border { Padding = 0, Margin = new Thickness(0, 6), Content = _groupStack };
+            SurfPlayDesign.ApplyCard(_group, 21, true, shadow: false);
+            _root.Add(_group);
+        }
+        var entry = new VerticalStackLayout { Spacing = 0, BackgroundColor = Colors.Transparent };
+        if (_groupStack!.Children.Count > 0)
+        {
+            var line = new BoxView { HeightRequest = 1, Margin = new Thickness(72, 0, 14, 0), Opacity = 0.18 };
+            Tokens.Themed(line, BoxView.ColorProperty, "MutedLight", "MutedDark");
+            entry.Add(line);
+        }
+        entry.Add(row);
         var busy = false;
         var tap = new TapGestureRecognizer();
         tap.Tapped += async (_, _) =>
@@ -323,15 +334,18 @@ public class SettingsPage : ContentPage
             busy = true;
             try
             {
-                _ = FluentMotion.PressAsync(card, .98);
+                _ = FluentMotion.PressAsync(row, .98);
                 await SettingsPopup.ShowAsync(this, title, SectionGlyph(title), () => GetBody(title, build));
             }
             finally { busy = false; }
         };
-        card.GestureRecognizers.Add(tap);
-        _sections.Add((string.Join(" ", title, hint, searchText).ToLowerInvariant(), card));
-        _root.Add(card);
+        entry.GestureRecognizers.Add(tap);
+        _sections.Add((string.Join(" ", title, hint, searchText).ToLowerInvariant(), entry));
+        _groupStack.Add(entry);
     }
+
+    Border? _group;
+    VerticalStackLayout? _groupStack;
 
     static string SectionGlyph(string title) => title switch
     {
@@ -345,6 +359,7 @@ public class SettingsPage : ContentPage
         var q = (_search.Text ?? "").Trim().ToLowerInvariant();
         foreach (var section in _sections)
             section.View.IsVisible = q.Length == 0 || section.SearchText.Contains(q, StringComparison.OrdinalIgnoreCase);
+        if (_group != null) _group.IsVisible = _sections.Any(x => x.View.IsVisible);
     }
 
     static void ReapplyBrowserPrivacy() => App.BrowserPage?.ApplyPrivacyToAllTabs();

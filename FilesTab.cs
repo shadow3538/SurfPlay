@@ -139,9 +139,6 @@ public class VideoPage : ContentPage
         Application.Current!.ModalPopped += OnPopped;
     }
 
-    public static Task OpenLocal(List<(string uri, string title)> items, int start) =>
-        App.Tabs!.Navigation.PushModalAsync(new VideoPage(items, start, false, ""));
-
     void OnPopped(object? s, ModalPoppedEventArgs e)
     {
         if (e.Modal != this) return;

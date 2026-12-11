@@ -37,8 +37,6 @@ public static class PlayerManager
             }
         }
     }
-
-    public static bool IsNativeSession => CurrentOwner == Owner.Native;
     public static bool IsBrowserSession => CurrentOwner == Owner.Browser;
 
     public static PlaybackSnapshot Snapshot
@@ -61,6 +59,7 @@ public static class PlayerManager
 
     public static void BeginNativeSession(string mediaId)
     {
+        BackgroundPlayer.EndProxy();
         VideoStreamCache.KeepOnly(mediaId);
         lock (Sync)
         {
